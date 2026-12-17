@@ -1,0 +1,1166 @@
+{
+  "entities": {
+    "TeachGramDbRecord": {
+      "title": "TeachGramDbRecord",
+      "description": "Unified educational ecosystem record stored in the TEACHGRAM-DB collection covering profiles, courses, assignments, submissions, live sessions, study groups, messages, moderation reports, and lesson mirrors.",
+      "type": "object",
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recordType": {
+          "type": "string",
+          "enum": [
+            "profile",
+            "lesson_post",
+            "course",
+            "assignment",
+            "submission",
+            "live_session",
+            "study_group",
+            "channel_message",
+            "moderation_report"
+          ]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "ownerRole": {
+          "type": "string",
+          "enum": ["student", "teacher", "guardian", "admin", "moderator"]
+        },
+        "institutionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "discipline": {
+          "type": "string",
+          "enum": [
+            "Physics",
+            "Biology",
+            "Mathematics",
+            "Chemistry",
+            "Architecture",
+            "Literature",
+            "Computer Science"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "institution", "private"]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "published",
+            "active",
+            "scheduled",
+            "live",
+            "submitted",
+            "graded",
+            "open",
+            "resolved"
+          ]
+        },
+        "locale": {
+          "type": "string",
+          "enum": ["en", "rw", "fr"]
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short topic tags."
+        },
+        "metrics": {
+          "type": "object",
+          "description": "Numeric counters: likes, views, completions, score, maxScore."
+        },
+        "details": {
+          "type": "object",
+          "description": "Type-specific domain attributes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "recordId",
+        "recordType",
+        "ownerId",
+        "ownerName",
+        "ownerHandle",
+        "ownerRole",
+        "institutionName",
+        "discipline",
+        "title",
+        "summary",
+        "visibility",
+        "status",
+        "locale",
+        "tags",
+        "metrics",
+        "details",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EducatorProfile": {
+      "title": "EducatorProfile",
+      "description": "Public educator profile without personally identifiable information.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "discipline": {
+          "type": "string",
+          "enum": [
+            "Physics",
+            "Biology",
+            "Mathematics",
+            "Chemistry",
+            "Architecture",
+            "Literature",
+            "Computer Science"
+          ]
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "avatarInitials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "lessonsCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "handle",
+        "discipline",
+        "bio",
+        "avatarInitials",
+        "lessonsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateUserInfo": {
+      "title": "PrivateUserInfo",
+      "description": "Owner-only private user account metadata and PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "A visual micro-lesson published on TeachGram.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "authorDiscipline": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1200
+        },
+        "discipline": {
+          "type": "string",
+          "enum": [
+            "Physics",
+            "Biology",
+            "Mathematics",
+            "Chemistry",
+            "Architecture",
+            "Literature",
+            "Computer Science"
+          ]
+        },
+        "subtopic": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "durationMinutes": {
+          "type": "integer"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["published", "draft"]
+        },
+        "visualTheme": {
+          "type": "string",
+          "enum": ["slate", "cobalt", "emerald", "amber", "stone"]
+        },
+        "slides": {
+          "type": "array",
+          "description": "Up to 5 structured lesson slides."
+        },
+        "quizQuestion": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 240
+        },
+        "quizOptions": {
+          "type": "array",
+          "description": "2 to 4 multiple choice options."
+        },
+        "quizCorrectIndex": {
+          "type": "integer"
+        },
+        "quizExplanation": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 320
+        },
+        "likesCount": {
+          "type": "integer"
+        },
+        "commentsCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "authorHandle",
+        "authorDiscipline",
+        "title",
+        "caption",
+        "discipline",
+        "subtopic",
+        "durationMinutes",
+        "visibility",
+        "visualTheme",
+        "slides",
+        "quizQuestion",
+        "quizOptions",
+        "quizCorrectIndex",
+        "quizExplanation",
+        "likesCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LessonLike": {
+      "title": "LessonLike",
+      "description": "Per-user appreciation marker on a published lesson.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lessonId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "lessonId", "createdAt"]
+    },
+    "LessonComment": {
+      "title": "LessonComment",
+      "description": "Q&A comment on a published micro-lesson.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["authorId", "authorName", "authorHandle", "body", "createdAt"]
+    },
+    "UserBookmark": {
+      "title": "UserBookmark",
+      "description": "A lesson saved to the learner's Study Deck.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lessonId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lessonTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "discipline": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "lessonId", "lessonTitle", "discipline", "savedAt"]
+    },
+    "UserFollow": {
+      "title": "UserFollow",
+      "description": "Tracks an educator followed by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "educatorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "educatorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "followedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "educatorId", "educatorName", "followedAt"]
+    },
+    "UserQuizProgress": {
+      "title": "UserQuizProgress",
+      "description": "Learner's completed Quick Check response for a lesson.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lessonId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "selectedOptionIndex": {
+          "type": "integer"
+        },
+        "isCorrect": {
+          "type": "boolean"
+        },
+        "answeredAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "lessonId", "selectedOptionIndex", "isCorrect", "answeredAt"]
+    },
+    "UserStudyNote": {
+      "title": "UserStudyNote",
+      "description": "Private learner study note attached to a lesson.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lessonId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "lessonId", "note", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized platform administrator granted elevated moderation and TEACHGRAM-DB governance access.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Peer study-partner friend request sent from one TeachGram user to another.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "fromHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "fromInitials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "fromDiscipline": {
+          "type": "string",
+          "enum": [
+            "Physics",
+            "Biology",
+            "Mathematics",
+            "Chemistry",
+            "Architecture",
+            "Literature",
+            "Computer Science"
+          ]
+        },
+        "toUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "toHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "toInitials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "toDiscipline": {
+          "type": "string",
+          "enum": [
+            "Physics",
+            "Biology",
+            "Mathematics",
+            "Chemistry",
+            "Architecture",
+            "Literature",
+            "Computer Science"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "fromUid",
+        "fromName",
+        "fromHandle",
+        "fromInitials",
+        "fromDiscipline",
+        "toUid",
+        "toName",
+        "toHandle",
+        "toInitials",
+        "toDiscipline",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FriendConnection": {
+      "title": "FriendConnection",
+      "description": "Mutual friend connection stored under each user's friends subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "friendHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "friendInitials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "friendDiscipline": {
+          "type": "string",
+          "enum": [
+            "Physics",
+            "Biology",
+            "Mathematics",
+            "Chemistry",
+            "Architecture",
+            "Literature",
+            "Computer Science"
+          ]
+        },
+        "connectedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "friendId",
+        "friendName",
+        "friendHandle",
+        "friendInitials",
+        "friendDiscipline",
+        "connectedAt"
+      ]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct message thread between two TeachGram members.",
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantA": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantAName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "participantAHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "participantAInitials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "participantB": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantBName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "participantBHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "participantBInitials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "lastMessageText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "lastSenderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unreadForA": {
+          "type": "integer"
+        },
+        "unreadForB": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "conversationId",
+        "participantA",
+        "participantAName",
+        "participantAHandle",
+        "participantAInitials",
+        "participantB",
+        "participantBName",
+        "participantBHandle",
+        "participantBInitials",
+        "lastMessageText",
+        "lastSenderId",
+        "unreadForA",
+        "unreadForB",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Individual direct message inside a conversation, supporting plain text, lesson shares, and interactive quiz challenges.",
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "messageType": {
+          "type": "string",
+          "enum": ["text", "lesson_share", "quiz_challenge", "study_note"]
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "attachmentTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "attachmentRefId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "attachmentDiscipline": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "attachmentFormula": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "quizChallengeResult": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "messageId",
+        "senderId",
+        "senderName",
+        "senderHandle",
+        "messageType",
+        "body",
+        "attachmentTitle",
+        "attachmentRefId",
+        "attachmentDiscipline",
+        "attachmentFormula",
+        "quizChallengeResult",
+        "createdAt"
+      ]
+    },
+    "ConceptStory": {
+      "title": "ConceptStory",
+      "description": "60-second community concept drop story published by an educator or student.",
+      "type": "object",
+      "properties": {
+        "storyId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "avatarInitials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "discipline": {
+          "type": "string",
+          "enum": [
+            "Physics",
+            "Biology",
+            "Mathematics",
+            "Chemistry",
+            "Architecture",
+            "Literature",
+            "Computer Science"
+          ]
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["slate", "cobalt", "emerald", "amber", "stone"]
+        },
+        "kicker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 400
+        },
+        "formula": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "storyId",
+        "authorId",
+        "authorName",
+        "authorHandle",
+        "avatarInitials",
+        "discipline",
+        "theme",
+        "kicker",
+        "headline",
+        "detail",
+        "formula",
+        "visibility",
+        "createdAt"
+      ]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Account verification payment submission (2,500 FRW via MoMo 0795500613 or pay code 1654972) awaiting admin confirmation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "userHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "amountFrw": {
+          "type": "integer"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["FRW"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["momo_phone", "momo_code"]
+        },
+        "payToTarget": {
+          "type": "string",
+          "enum": ["0795500613", "1654972"]
+        },
+        "payerPhone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s]+$"
+        },
+        "transactionRef": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "userName",
+        "userHandle",
+        "amountFrw",
+        "currency",
+        "paymentMethod",
+        "payToTarget",
+        "payerPhone",
+        "transactionRef",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VerifiedBadge": {
+      "title": "VerifiedBadge",
+      "description": "Public zero-PII verified badge record granted exclusively by platform administrators.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "verifiedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "handle", "verifiedBy", "verifiedAt"]
+    }
+  },
+  "firestore": {
+    "/TEACHGRAM-DB/{recordId}": {
+      "schema": { "$ref": "#/entities/TeachGramDbRecord" },
+      "description": "Primary TeachGram ecosystem collection storing profiles, courses, assignments, submissions, live sessions, study groups, channel messages, moderation reports, and lesson mirrors."
+    },
+    "/educators/{educatorId}": {
+      "schema": { "$ref": "#/entities/EducatorProfile" },
+      "description": "Public educator profiles keyed by user UID."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/PrivateUserInfo" },
+      "description": "Owner-only PII document storing user email and display preferences."
+    },
+    "/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/Lesson" },
+      "description": "Community-published and draft micro-lessons."
+    },
+    "/lessons/{lessonId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/LessonLike" },
+      "description": "Like records tied to a published lesson."
+    },
+    "/lessons/{lessonId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/LessonComment" },
+      "description": "Q&A discussion comments on a published lesson."
+    },
+    "/users/{userId}/bookmarks/{lessonId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "Lessons bookmarked by a learner."
+    },
+    "/users/{userId}/following/{educatorId}": {
+      "schema": { "$ref": "#/entities/UserFollow" },
+      "description": "Educators followed by a learner."
+    },
+    "/users/{userId}/friends/{friendId}": {
+      "schema": { "$ref": "#/entities/FriendConnection" },
+      "description": "Accepted mutual study friends for a user."
+    },
+    "/users/{userId}/quizProgress/{lessonId}": {
+      "schema": { "$ref": "#/entities/UserQuizProgress" },
+      "description": "Completed Quick Check results for a learner."
+    },
+    "/users/{userId}/studyNotes/{lessonId}": {
+      "schema": { "$ref": "#/entities/UserStudyNote" },
+      "description": "Private study notes written by a learner for any lesson."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Peer friend requests keyed deterministically by fromUid_toUid."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "1-on-1 direct message threads between two TeachGram members."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Real-time direct messages, shared micro-lessons, and peer quiz challenges."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/ConceptStory" },
+      "description": "Public 60-second Concept Drop stories published by community members."
+    },
+    "/verificationRequests/{userId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Owner- and admin-only MoMo 2,500 FRW verification payment records."
+    },
+    "/verifiedUsers/{userId}": {
+      "schema": { "$ref": "#/entities/VerifiedBadge" },
+      "description": "Public verified checkmark badges managed exclusively by platform administrators."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Authorized platform administrators able to moderate lessons, reports, and TEACHGRAM-DB records."
+    }
+  }
+}

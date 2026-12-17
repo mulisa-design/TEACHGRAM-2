@@ -1,0 +1,8 @@
+{
+  "name": "TeachGram",
+  "description": "A visual micro-learning community where educators share swipeable concept cards, studio demonstrations, and quick knowledge checks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
