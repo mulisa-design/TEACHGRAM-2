@@ -130,6 +130,115 @@ function mapTeachGramDbDoc(id: string, d: Record<string, unknown>): TeachGramDbR
   };
 }
 
+export interface FormattedAuthError {
+  code: string;
+  message: string;
+  silent?: boolean;
+}
+
+export function formatAuthError(error: unknown): FormattedAuthError {
+  const errObj = (error || {}) as { code?: string; message?: string };
+  const code = typeof errObj.code === 'string' ? errObj.code : '';
+  const rawMessage =
+    error instanceof Error ? error.message : String(error || 'Sign-in failed.');
+
+  const resolvedCode =
+    code ||
+    (rawMessage.includes('PASSWORD_LOGIN_DISABLED')
+      ? 'auth/operation-not-allowed'
+      : rawMessage.includes('INVALID_LOGIN_CREDENTIALS')
+      ? 'auth/invalid-credential'
+      : '');
+
+  switch (resolvedCode) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return { code: resolvedCode, message: '', silent: true };
+    case 'auth/popup-blocked':
+      return {
+        code: resolvedCode,
+        message:
+          'Popup blocked by your browser. Allow popups for this site (or open TeachGram in a new tab) and click Sign in again.',
+      };
+    case 'auth/unauthorized-domain': {
+      const host =
+        typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return {
+        code: resolvedCode,
+        message: `Domain "${host}" is not authorized in Firebase Console (Authentication → Settings → Authorized domains).`,
+      };
+    }
+    case 'auth/operation-not-allowed':
+      return {
+        code: resolvedCode,
+        message:
+          'Email/Password sign-in is disabled in Firebase Console. Sign in with Google instead, or enable Email/Password under Authentication → Sign-in method.',
+      };
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+      return {
+        code: resolvedCode,
+        message:
+          'Invalid email or password. Double-check your credentials or switch to Create Account if this account has not been created yet.',
+      };
+    case 'auth/user-not-found':
+      return {
+        code: resolvedCode,
+        message:
+          'No account found for this email. Switch to Create Account to register it first.',
+      };
+    case 'auth/email-already-in-use':
+      return {
+        code: resolvedCode,
+        message: 'This email already has an account. Switch to Sign in.',
+      };
+    case 'auth/invalid-email':
+      return {
+        code: resolvedCode,
+        message: 'Please enter a valid email address.',
+      };
+    case 'auth/weak-password':
+      return {
+        code: resolvedCode,
+        message: 'Password must be at least 6 characters long.',
+      };
+    case 'auth/too-many-requests':
+      return {
+        code: resolvedCode,
+        message:
+          'Too many failed sign-in attempts. Please wait a few minutes and try again.',
+      };
+    case 'auth/network-request-failed':
+      return {
+        code: resolvedCode,
+        message:
+          'Network error contacting Firebase Auth. Check your internet connection and try again.',
+      };
+    case 'auth/account-exists-with-different-credential':
+      return {
+        code: resolvedCode,
+        message:
+          'An account already exists with this email using a different sign-in method. Please sign in with Google.',
+      };
+    case 'auth/user-disabled':
+      return {
+        code: resolvedCode,
+        message: 'This account has been disabled by an administrator.',
+      };
+    case 'auth/internal-error':
+      return {
+        code: resolvedCode,
+        message:
+          'Firebase sign-in hit an internal error. Refresh the page and try again, or open the app in a new tab.',
+      };
+    default:
+      return {
+        code: resolvedCode || 'auth/unknown',
+        message: rawMessage || 'Unable to complete sign-in. Please try again.',
+      };
+  }
+}
+
 export async function signInWithGoogle(): Promise<User> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
@@ -166,17 +275,37 @@ export async function signOutUser(): Promise<void> {
   await signOut(auth);
 }
 
+export function buildFallbackProfile(user: User): EducatorItem {
+  const displayName =
+    clampText(
+      (user.displayName || '').trim() ||
+        (user.email?.split('@')[0] || '').trim() ||
+        'Educator',
+      BLUEPRINT_LIMITS.displayNameMax
+    ) || 'Educator';
+  const handle = sanitizeHandle(user.email?.split('@')[0] || displayName, user.uid);
+  const initials = makeInitials(displayName);
+  return {
+    uid: user.uid,
+    displayName,
+    handle,
+    discipline: 'Physics',
+    bio: 'Sharing concise visual micro-lessons and studio notes on TeachGram.',
+    avatarInitials: initials,
+    lessonsCount: 0,
+    isCommunity: true,
+  };
+}
+
 export async function ensureUserRecords(user: User): Promise<EducatorItem> {
   const uid = user.uid;
   const educatorPath = `educators/${uid}`;
   const privatePath = `users/${uid}/private/info`;
 
-  const displayName = clampText(
-    user.displayName || user.email?.split('@')[0] || 'Educator',
-    BLUEPRINT_LIMITS.displayNameMax
-  );
-  const handle = sanitizeHandle(user.email?.split('@')[0] || displayName, uid);
-  const initials = makeInitials(displayName);
+  const fallback = buildFallbackProfile(user);
+  const displayName = fallback.displayName;
+  const handle = fallback.handle;
+  const initials = fallback.avatarInitials;
 
   // Ensure private PII document exists
   try {
@@ -185,7 +314,8 @@ export async function ensureUserRecords(user: User): Promise<EducatorItem> {
     if (!privateSnap.exists()) {
       await setDoc(privateRef, {
         uid,
-        email: clampText(user.email || 'unknown@teachgram.app', 160),
+        email:
+          clampText((user.email || '').trim(), 160) || 'unknown@teachgram.app',
         displayName,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -211,26 +341,17 @@ export async function ensureUserRecords(user: User): Promise<EducatorItem> {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      return {
-        uid,
-        displayName,
-        handle,
-        discipline: 'Physics',
-        bio: 'Sharing concise visual micro-lessons and studio notes on TeachGram.',
-        avatarInitials: initials,
-        lessonsCount: 0,
-        isCommunity: true,
-      };
+      return fallback;
     }
 
     const d = educatorSnap.data();
     return {
-      uid: d.uid,
-      displayName: d.displayName,
-      handle: d.handle,
-      discipline: d.discipline as Discipline,
-      bio: d.bio,
-      avatarInitials: d.avatarInitials,
+      uid: String(d.uid || uid),
+      displayName: String(d.displayName || displayName),
+      handle: String(d.handle || handle),
+      discipline: (d.discipline || 'Physics') as Discipline,
+      bio: String(d.bio || ''),
+      avatarInitials: String(d.avatarInitials || initials),
       lessonsCount: Number(d.lessonsCount ?? 0),
       isCommunity: true,
     };
@@ -248,35 +369,42 @@ export async function syncProfileToTeachGramDb(
 ): Promise<TeachGramDbRecord> {
   const recordId = `profile_${user.uid}`;
   const path = `TEACHGRAM-DB/${recordId}`;
-  const cleanInstitution = clampText(
-    institutionName || 'TeachGram Open Campus',
-    BLUEPRINT_LIMITS.institutionMax
-  );
+  const cleanInstitution =
+    clampText(institutionName || '', BLUEPRINT_LIMITS.institutionMax) ||
+    'TeachGram Open Campus';
+  const cleanOwnerName =
+    clampText(profile.displayName || '', BLUEPRINT_LIMITS.displayNameMax) ||
+    'Educator';
+  const cleanSummary =
+    clampText(profile.bio || '', BLUEPRINT_LIMITS.captionMax) ||
+    'TeachGram member profile.';
 
   try {
     const ref = doc(db, 'TEACHGRAM-DB', recordId);
     const existingSnap = await getDoc(ref);
-    const payload = {
-      recordId,
-      recordType: 'profile' as const,
-      ownerId: user.uid,
-      ownerName: clampText(profile.displayName, BLUEPRINT_LIMITS.displayNameMax),
+    const existingData = existingSnap.exists()
+      ? (existingSnap.data() as Record<string, unknown>)
+      : null;
+    const prevMetrics = (existingData?.metrics || {}) as Partial<TeachGramMetrics>;
+
+    const mutablePayload = {
+      ownerName: cleanOwnerName,
       ownerHandle: sanitizeHandle(profile.handle, user.uid),
       ownerRole: role,
       institutionName: cleanInstitution,
       discipline: profile.discipline,
-      title: clampText(`${profile.displayName} (${role})`, BLUEPRINT_LIMITS.dbTitleMax),
-      summary: clampText(profile.bio || 'TeachGram member profile.', BLUEPRINT_LIMITS.captionMax),
+      title: clampText(`${cleanOwnerName} (${role})`, BLUEPRINT_LIMITS.dbTitleMax),
+      summary: cleanSummary,
       visibility: 'public' as const,
       status: 'active' as const,
       locale,
       tags: sanitizeTags([role, profile.discipline.toLowerCase()]),
       metrics: {
-        likes: 0,
-        views: 1,
-        completions: profile.lessonsCount,
-        score: 0,
-        maxScore: 100,
+        likes: Number(prevMetrics.likes ?? 0),
+        views: Math.max(1, Number(prevMetrics.views ?? 1)),
+        completions: Math.max(0, profile.lessonsCount),
+        score: Number(prevMetrics.score ?? 0),
+        maxScore: Math.max(0, Number(prevMetrics.maxScore ?? 100)),
       },
       details: {
         avatarInitials: profile.avatarInitials,
@@ -287,16 +415,25 @@ export async function syncProfileToTeachGramDb(
 
     if (!existingSnap.exists()) {
       await setDoc(ref, {
-        ...payload,
+        recordId,
+        recordType: 'profile' as const,
+        ownerId: user.uid,
+        ...mutablePayload,
         createdAt: serverTimestamp(),
       });
     } else {
-      await updateDoc(ref, payload);
+      await updateDoc(ref, mutablePayload);
     }
 
     return {
-      ...payload,
-      createdAtMs: Date.now(),
+      recordId,
+      recordType: 'profile' as const,
+      ownerId: user.uid,
+      ...mutablePayload,
+      createdAtMs:
+        existingData?.createdAt instanceof Timestamp
+          ? existingData.createdAt.toMillis()
+          : Date.now(),
       updatedAtMs: Date.now(),
     };
   } catch (error) {

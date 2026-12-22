@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+  AUTHORIZED_ADMIN_EMAILS,
   BLUEPRINT_LIMITS,
   DISCIPLINES,
   PRIMARY_ADMIN_EMAIL,
@@ -30,6 +31,7 @@ import {
   type TeachGramVisibility,
   type VerificationRequestItem,
 } from '../types/teachgram';
+import { formatAuthError } from '../services/teachgramDb';
 import { VerifiedBadge } from './VerifiedBadge';
 
 interface AdminPanelViewProps {
@@ -37,6 +39,7 @@ interface AdminPanelViewProps {
   currentUserId: string | null;
   emailVerified: boolean;
   isVerifiedAdmin: boolean;
+  signingIn?: boolean;
   dbRecords: TeachGramDbRecord[];
   lessons: LessonItem[];
   educators: EducatorItem[];
@@ -125,6 +128,7 @@ export function AdminPanelView({
   currentUserId,
   emailVerified,
   isVerifiedAdmin,
+  signingIn = false,
   dbRecords,
   lessons,
   educators,
@@ -317,18 +321,9 @@ export function AdminPanelView({
       }
       setLoginPassword('');
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Unable to sign in with email.';
-      if (msg.includes('operation-not-allowed')) {
-        setAuthError(
-          'Email/Password sign-in is not yet enabled in Firebase Console (Authentication -> Sign-in method -> Email/Password).'
-        );
-      } else if (msg.includes('invalid-credential') || msg.includes('wrong-password')) {
-        setAuthError('Invalid email or password. Switch to Create Account if this admin account has not been created yet.');
-      } else if (msg.includes('email-already-in-use')) {
-        setAuthError('This email already has an account. Switch to Sign in.');
-      } else {
-        setAuthError(msg);
+      const formatted = formatAuthError(err);
+      if (!formatted.silent) {
+        setAuthError(formatted.message);
       }
     } finally {
       setAuthLoading(false);
@@ -392,8 +387,8 @@ export function AdminPanelView({
                   {currentUserId && !emailVerified
                     ? `Signed in as ${userEmail}. Verify the link sent to your inbox, then click Refresh Status.`
                     : userEmail
-                    ? `Signed in as ${userEmail}. Live admin actions require ${PRIMARY_ADMIN_EMAIL} or an authorized entry in /admins.`
-                    : `Sign in with ${PRIMARY_ADMIN_EMAIL} (Email/Password or Google) to unlock full admin controls.`}
+                    ? `Signed in as ${userEmail}. Live admin actions require ${AUTHORIZED_ADMIN_EMAILS.join(' or ')}, or an authorized entry in /admins.`
+                    : `Sign in with Google using ${AUTHORIZED_ADMIN_EMAILS.join(' or ')} to unlock full admin controls immediately.`}
                 </p>
               </div>
             </div>
@@ -419,17 +414,36 @@ export function AdminPanelView({
           </div>
 
           {!currentUserId && (
-            <div className="pt-3 border-t border-neutral-200 space-y-3">
+            <div className="pt-3 border-t border-neutral-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-neutral-200 rounded-lg p-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-neutral-900">
+                    Recommended: Sign in with Google
+                  </div>
+                  <p className="text-[11px] text-neutral-500">
+                    Google Sign-in is already enabled and works right away with authorized admin accounts.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onRequestSignIn}
+                  disabled={signingIn}
+                  className="px-4 py-2 text-xs font-semibold bg-blue-500 hover:bg-blue-600 text-white rounded-lg disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  {signingIn ? 'Opening Google...' : 'Sign in with Google'}
+                </button>
+              </div>
+
               <form
                 onSubmit={handleEmailAuthSubmit}
-                className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] gap-2.5 items-end"
+                className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end"
               >
                 <div>
                   <label
                     htmlFor="admin-login-email"
                     className="block text-[11px] font-medium text-neutral-600 mb-1"
                   >
-                    Admin Email
+                    Admin Email (requires Email/Password enabled)
                   </label>
                   <input
                     id="admin-login-email"
@@ -470,13 +484,6 @@ export function AdminPanelView({
                     ? 'Create Account'
                     : 'Sign in with Email'}
                 </button>
-                <button
-                  type="button"
-                  onClick={onRequestSignIn}
-                  className="px-4 py-2 text-xs font-semibold bg-blue-500 hover:bg-blue-600 text-white rounded-lg whitespace-nowrap cursor-pointer"
-                >
-                  Google Sign-in
-                </button>
               </form>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
@@ -492,11 +499,18 @@ export function AdminPanelView({
                     ? 'First time? Create the Email/Password admin account'
                     : 'Already created? Switch to Sign in'}
                 </button>
-                <span>Requires Email/Password enabled in Firebase Console</span>
+                <span>
+                  Enable Email/Password in Firebase Console → Authentication → Sign-in method
+                </span>
               </div>
 
               {authError && (
-                <p className="text-xs text-red-600 font-medium">{authError}</p>
+                <div
+                  role="alert"
+                  className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 font-medium"
+                >
+                  {authError}
+                </div>
               )}
             </div>
           )}

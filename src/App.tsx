@@ -38,6 +38,7 @@ import {
   adminUpdateLessonVisibility,
   answerQuizChallengeMessage,
   approveVerificationRequest,
+  buildFallbackProfile,
   checkUserIsAdmin,
   createTeachGramDbRecord,
   declineOrCancelFriendRequest,
@@ -59,6 +60,7 @@ import {
   fetchUserQuizProgress,
   fetchUserStudyNotes,
   fetchVerifiedUserIds,
+  formatAuthError,
   getConversationId,
   grantAdminAccess,
   incrementTeachGramDbMetric,
@@ -161,6 +163,9 @@ export default function App() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [detailLessonId, setDetailLessonId] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authRefreshTick, setAuthRefreshTick] = useState(0);
   const [isVerifiedAdmin, setIsVerifiedAdmin] = useState(false);
   const [adminMembers, setAdminMembers] = useState<AdminMemberItem[]>([]);
 
@@ -310,36 +315,59 @@ export default function App() {
     let cancelled = false;
 
     async function hydrateUser() {
-      const [profile, bookmarks, following, quizzes, notes] = await Promise.all([
-        ensureUserRecords(activeUser),
-        fetchUserBookmarks(activeUser.uid),
-        fetchUserFollowing(activeUser.uid),
-        fetchUserQuizProgress(activeUser.uid),
-        fetchUserStudyNotes(activeUser.uid),
-      ]);
+      // Unverified email/password accounts cannot write to Firestore until verified
+      if (!activeUser.emailVerified) {
+        if (!cancelled) {
+          setUserProfile(buildFallbackProfile(activeUser));
+          setIsVerifiedAdmin(false);
+          setAdminMembers([]);
+        }
+        return;
+      }
 
+      let profile: EducatorItem;
+      try {
+        profile = await ensureUserRecords(activeUser);
+      } catch (err) {
+        console.error('Error ensuring user records:', err);
+        profile = buildFallbackProfile(activeUser);
+      }
       if (cancelled) return;
       setUserProfile(profile);
-      setBookmarkedIds(bookmarks);
-      setFollowingIds(following);
-      setQuizProgressMap(quizzes);
-      setStudyNotesMap(notes);
+
+      const [bookmarksRes, followingRes, quizzesRes, notesRes] =
+        await Promise.allSettled([
+          fetchUserBookmarks(activeUser.uid),
+          fetchUserFollowing(activeUser.uid),
+          fetchUserQuizProgress(activeUser.uid),
+          fetchUserStudyNotes(activeUser.uid),
+        ]);
+
+      if (cancelled) return;
+      if (bookmarksRes.status === 'fulfilled') setBookmarkedIds(bookmarksRes.value);
+      if (followingRes.status === 'fulfilled') setFollowingIds(followingRes.value);
+      if (quizzesRes.status === 'fulfilled') setQuizProgressMap(quizzesRes.value);
+      if (notesRes.status === 'fulfilled') setStudyNotesMap(notesRes.value);
 
       // Sync member profile into TEACHGRAM-DB
-      const syncedDbProfile = await syncProfileToTeachGramDb(
-        activeUser,
-        profile,
-        role,
-        institutionName,
-        locale
-      );
-      if (!cancelled) {
-        setDbRecords((prev) => {
-          const filtered = prev.filter(
-            (r) => r.recordId !== syncedDbProfile.recordId
-          );
-          return [syncedDbProfile, ...filtered];
-        });
+      try {
+        const syncedDbProfile = await syncProfileToTeachGramDb(
+          activeUser,
+          profile,
+          role,
+          institutionName,
+          locale
+        );
+        if (!cancelled) {
+          setDbRecords((prev) => {
+            const filtered = prev.filter(
+              (r) => r.recordId !== syncedDbProfile.recordId
+            );
+            return [syncedDbProfile, ...filtered];
+          });
+        }
+      } catch (err) {
+        console.error('Error syncing profile to TEACHGRAM-DB:', err);
       }
 
       setCommunityEducators((prev) => {
@@ -385,7 +413,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user]);
+  }, [authReady, user, authRefreshTick]);
 
   // Sync user's liked state for community lessons
   useEffect(() => {
@@ -535,31 +563,47 @@ export default function App() {
   );
 
   const handleSignIn = async () => {
+    if (signingIn) return;
+    setSigningIn(true);
+    setAuthError(null);
     try {
-      await signInWithGoogle();
+      const signedInUser = await signInWithGoogle();
+      setAuthError(null);
+      showNotice(
+        `Signed in as ${signedInUser.displayName || signedInUser.email || 'Educator'}.`
+      );
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to complete Google sign-in.';
-      if (!message.includes('popup-closed-by-user')) {
-        showNotice('Sign-in was interrupted. Please allow popups and try again.');
+      const formatted = formatAuthError(err);
+      if (!formatted.silent) {
+        console.error('Google sign-in error:', formatted.code, err);
+        setAuthError(formatted.message);
       }
+    } finally {
+      setSigningIn(false);
     }
   };
 
   const handleEmailSignIn = async (email: string, password: string) => {
+    setAuthError(null);
     await signInWithEmail(email, password);
     showNotice(`Signed in as ${email}.`);
   };
 
   const handleEmailRegister = async (email: string, password: string) => {
+    setAuthError(null);
     await registerWithEmail(email, password);
     showNotice(`Account created for ${email}. Please verify your email inbox.`);
   };
 
   const handleResendVerification = async () => {
     if (!user) return;
-    await resendVerificationEmail(user);
-    showNotice(`Verification email sent to ${user.email}.`);
+    try {
+      await resendVerificationEmail(user);
+      showNotice(`Verification email sent to ${user.email}.`);
+    } catch (err) {
+      const formatted = formatAuthError(err);
+      setAuthError(formatted.message || 'Unable to send verification email right now.');
+    }
   };
 
   const handleRefreshAuth = async () => {
@@ -567,6 +611,7 @@ export default function App() {
     await auth.currentUser.reload();
     const refreshed = auth.currentUser;
     setUser(refreshed);
+    setAuthRefreshTick((n) => n + 1);
     if (refreshed.emailVerified) {
       const adminOk = await checkUserIsAdmin(refreshed);
       setIsVerifiedAdmin(adminOk);
@@ -592,11 +637,14 @@ export default function App() {
         showNotice('Email verified. Full admin controls unlocked.');
         return;
       }
+      showNotice('Email verified! Your TeachGram account is ready.');
+      return;
     }
     showNotice('Email is not verified yet. Check your inbox and click the link.');
   };
 
   const handleSignOut = async () => {
+    setAuthError(null);
     await signOutUser();
     showNotice('Signed out of TeachGram.');
   };
@@ -1332,6 +1380,57 @@ export default function App() {
       )}
 
       <main className="md:pl-[76px] xl:pl-[244px] pb-16 md:pb-8 min-h-screen">
+        {authError && (
+          <div
+            role="alert"
+            className="mx-3 sm:mx-4 mt-3 max-w-[935px] md:mx-auto border border-red-200 bg-red-50 text-red-800 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+          >
+            <span className="font-medium leading-relaxed">{authError}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleSignIn}
+                disabled={signingIn}
+                className="px-3 py-1.5 font-semibold bg-red-600 hover:bg-red-700 text-white rounded-md cursor-pointer disabled:opacity-50"
+              >
+                {signingIn ? 'Opening...' : 'Retry Google'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthError(null)}
+                className="px-2 py-1.5 font-semibold text-red-700 hover:text-red-900 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {user && !user.emailVerified && (
+          <div className="mx-3 sm:mx-4 mt-3 max-w-[935px] md:mx-auto border border-amber-200 bg-amber-50 text-amber-900 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span>
+              Signed in as <strong>{user.email}</strong>. Please verify your email
+              address to save lessons, send messages, or unlock admin controls.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                className="px-3 py-1.5 font-semibold bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 rounded-md cursor-pointer"
+              >
+                Resend email
+              </button>
+              <button
+                type="button"
+                onClick={handleRefreshAuth}
+                className="px-3 py-1.5 font-semibold bg-amber-700 hover:bg-amber-800 text-white rounded-md cursor-pointer"
+              >
+                I verified — Refresh
+              </button>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'feed' && (
           <div className="max-w-[970px] mx-auto flex justify-center gap-12 pt-4 sm:pt-7 px-3 sm:px-4">
             {/* Center Instagram Feed Column */}
@@ -1502,10 +1601,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleSignIn}
-                      disabled={!authReady}
+                      disabled={!authReady || signingIn}
                       className="text-xs font-semibold text-blue-500 hover:text-blue-700 disabled:opacity-50 shrink-0 cursor-pointer"
                     >
-                      Sign in
+                      {signingIn ? 'Signing in...' : 'Sign in'}
                     </button>
                   )}
                 </div>
@@ -1849,6 +1948,7 @@ export default function App() {
                 currentUserId={user?.uid || null}
                 emailVerified={Boolean(user?.emailVerified)}
                 isVerifiedAdmin={isVerifiedAdmin}
+                signingIn={signingIn}
                 dbRecords={allDbRecords}
                 lessons={allLessons}
                 educators={allEducators}
