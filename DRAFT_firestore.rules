@@ -246,6 +246,9 @@ service cloud.firestore {
           'durationMinutes',
           'visibility',
           'visualTheme',
+          'mediaUrl',
+          'mediaType',
+          'mediaAlt',
           'slides',
           'quizQuestion',
           'quizOptions',
@@ -267,6 +270,9 @@ service cloud.firestore {
         && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 30
         && data.visibility in ['published', 'draft']
         && isAllowedTheme(data.visualTheme)
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 1200 && (data.mediaUrl.size() == 0 || data.mediaUrl.matches('^https?://.*'))))
+        && (!('mediaType' in data) || (data.mediaType in ['image', 'video']))
+        && (!('mediaAlt' in data) || (data.mediaAlt is string && data.mediaAlt.size() <= 160))
         && data.slides is list && data.slides.size() >= 1 && data.slides.size() <= 5
         && data.slides[0] is map
         && data.slides[0].keys().hasAll(['heading', 'body', 'formula'])
@@ -949,6 +955,9 @@ service cloud.firestore {
               'durationMinutes',
               'visibility',
               'visualTheme',
+              'mediaUrl',
+              'mediaType',
+              'mediaAlt',
               'slides',
               'quizQuestion',
               'quizOptions',
@@ -989,6 +998,9 @@ service cloud.firestore {
               'durationMinutes',
               'visibility',
               'visualTheme',
+              'mediaUrl',
+              'mediaType',
+              'mediaAlt',
               'slides',
               'quizQuestion',
               'quizOptions',

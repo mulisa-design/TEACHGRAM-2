@@ -298,6 +298,19 @@
           "type": "string",
           "enum": ["slate", "cobalt", "emerald", "amber", "stone"]
         },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "Optional HTTPS URL for uploaded lesson image or video cover media."
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "mediaAlt": {
+          "type": "string",
+          "maxLength": 160
+        },
         "slides": {
           "type": "array",
           "description": "Up to 5 structured lesson slides."

@@ -24,6 +24,7 @@ interface AuthModalProps {
   googleLoading?: boolean;
   onClose: () => void;
   onGoogleSignIn: () => Promise<void>;
+  onGoogleRedirectSignIn?: () => Promise<void>;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
   onEmailRegister: (
     email: string,
@@ -42,6 +43,7 @@ export function AuthModal({
   googleLoading = false,
   onClose,
   onGoogleSignIn,
+  onGoogleRedirectSignIn,
   onEmailSignIn,
   onEmailRegister,
   onPhoneSuccess,
@@ -173,6 +175,17 @@ export function AuthModal({
     }
   };
 
+  const handleGoogleRedirectClick = async () => {
+    if (!onGoogleRedirectSignIn) return;
+    setErrorMsg(null);
+    try {
+      await onGoogleRedirectSignIn();
+    } catch (err) {
+      const formatted = formatAuthError(err);
+      if (!formatted.silent) setErrorMsg(formatted.message);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -202,14 +215,26 @@ export function AuthModal({
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4">
-          <button
-            type="button"
-            onClick={handleGoogleClick}
-            disabled={busy || googleLoading}
-            className="w-full py-2.5 text-xs font-semibold bg-neutral-900 hover:bg-neutral-800 text-white rounded-lg disabled:opacity-50 cursor-pointer"
-          >
-            {googleLoading ? 'Opening Google...' : 'Continue with Google'}
-          </button>
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={handleGoogleClick}
+              disabled={busy || googleLoading}
+              className="w-full py-2.5 text-xs font-semibold bg-neutral-900 hover:bg-neutral-800 text-white rounded-lg disabled:opacity-50 cursor-pointer"
+            >
+              {googleLoading ? 'Opening Google...' : 'Continue with Google'}
+            </button>
+            {onGoogleRedirectSignIn && (
+              <button
+                type="button"
+                onClick={handleGoogleRedirectClick}
+                disabled={busy || googleLoading}
+                className="w-full py-1 text-[11px] font-medium text-neutral-500 hover:text-neutral-900 disabled:opacity-50 cursor-pointer"
+              >
+                Popup blocked? Sign in with Google redirect
+              </button>
+            )}
+          </div>
 
           {/* Divider */}
           <div className="flex items-center gap-3 text-[11px] font-semibold text-neutral-400">

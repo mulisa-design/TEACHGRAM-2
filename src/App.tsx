@@ -61,11 +61,13 @@ import {
   fetchUserQuizProgress,
   fetchUserStudyNotes,
   fetchVerifiedUserIds,
+  finishGoogleRedirectSignIn,
   formatAuthError,
   getConversationId,
   grantAdminAccess,
   incrementTeachGramDbMetric,
   isUserAccountVerified,
+  loginWithGoogle,
   markConversationRead,
   publishConceptStory,
   publishLesson,
@@ -79,7 +81,7 @@ import {
   sendDirectMessage,
   sendFriendRequest,
   signInWithEmail,
-  signInWithGoogle,
+  signInWithGoogleSmart,
   signOutUser,
   submitVerificationPayment,
   subscribeConversations,
@@ -221,12 +223,30 @@ export default function App() {
     }
   }, [user?.uid]);
 
-  // Auth listener
+  // Auth listener + complete any pending Google redirect sign-in on mount
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
     });
+
+    finishGoogleRedirectSignIn()
+      .then((redirectUser) => {
+        if (redirectUser) {
+          setAuthError(null);
+          showNotice(
+            `Signed in as ${redirectUser.displayName || redirectUser.email || 'Educator'}.`
+          );
+        }
+      })
+      .catch((err) => {
+        const formatted = formatAuthError(err);
+        if (!formatted.silent) {
+          console.error('Google redirect sign-in error:', formatted.code, err);
+          setAuthError(formatted.message);
+        }
+      });
+
     return unsubscribe;
   }, []);
 
@@ -577,7 +597,11 @@ export default function App() {
     setSigningIn(true);
     setAuthError(null);
     try {
-      const signedInUser = await signInWithGoogle();
+      const signedInUser = await signInWithGoogleSmart();
+      if (!signedInUser) {
+        showNotice('Popup was blocked by your browser. Redirecting to Google sign-in...');
+        return;
+      }
       setAuthError(null);
       showNotice(
         `Signed in as ${signedInUser.displayName || signedInUser.email || 'Educator'}.`
@@ -598,7 +622,11 @@ export default function App() {
     setSigningIn(true);
     setAuthError(null);
     try {
-      const signedInUser = await signInWithGoogle();
+      const signedInUser = await signInWithGoogleSmart();
+      if (!signedInUser) {
+        showNotice('Popup was blocked by your browser. Redirecting to Google sign-in...');
+        return;
+      }
       setAuthError(null);
       showNotice(
         `Signed in as ${signedInUser.displayName || signedInUser.email || 'Educator'}.`
@@ -2054,6 +2082,7 @@ export default function App() {
       <CreateLessonModal
         isOpen={composerOpen}
         isSignedIn={Boolean(user)}
+        currentUserId={user?.uid || null}
         onClose={() => setComposerOpen(false)}
         onRequestSignIn={() => openAuthModal('signin')}
         onPublish={handlePublishLesson}
@@ -2162,6 +2191,7 @@ export default function App() {
         googleLoading={signingIn}
         onClose={() => setAuthModalOpen(false)}
         onGoogleSignIn={handleGoogleSignInFromModal}
+        onGoogleRedirectSignIn={loginWithGoogle}
         onEmailSignIn={handleEmailSignIn}
         onEmailRegister={handleEmailRegister}
         onPhoneSuccess={(msg) => {

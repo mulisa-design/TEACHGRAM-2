@@ -20,6 +20,7 @@ import type {
   VisualTheme,
 } from '../types/teachgram';
 import { BLUEPRINT_LIMITS } from '../types/teachgram';
+import { getVideoEmbedUrl } from '../services/teachgramMedia';
 import { BinarySearchDiagram } from './BinarySearchDiagram';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -85,7 +86,17 @@ export function LessonCard({
   onShareLesson,
   onOpenAuthorProfile,
 }: LessonCardProps) {
-  const hasCoverVisual = Boolean(lesson.imageUrl || lesson.interactiveVisual);
+  const resolvedImageUrl =
+    lesson.imageUrl ||
+    (lesson.mediaType === 'image' ? lesson.mediaUrl : undefined);
+  const resolvedVideoUrl =
+    lesson.mediaType === 'video' ? lesson.mediaUrl : undefined;
+  const videoEmbedUrl = resolvedVideoUrl
+    ? getVideoEmbedUrl(resolvedVideoUrl)
+    : null;
+  const hasCoverVisual = Boolean(
+    resolvedImageUrl || resolvedVideoUrl || lesson.interactiveVisual
+  );
   const totalSlides = (hasCoverVisual ? 1 : 0) + lesson.slides.length + 1;
   const quizSlideIndex = totalSlides - 1;
 
@@ -283,7 +294,10 @@ export function LessonCard({
 
       {/* Media Stage (Edge-to-Edge Instagram Frame) */}
       <div
-        onDoubleClick={handleDoubleTapMedia}
+        onDoubleClick={() => {
+          if (hasCoverVisual && slideIndex === 0 && resolvedVideoUrl) return;
+          handleDoubleTapMedia();
+        }}
         className="relative bg-neutral-950 aspect-[4/3] w-full rounded-[4px] border border-neutral-200 overflow-hidden select-none"
       >
         {doubleTapHeart && (
@@ -294,10 +308,32 @@ export function LessonCard({
         {hasCoverVisual && slideIndex === 0 ? (
           lesson.interactiveVisual === 'binary-search' ? (
             <BinarySearchDiagram />
-          ) : lesson.imageUrl && !imageError ? (
+          ) : resolvedVideoUrl ? (
+            <div className="relative w-full h-full bg-black">
+              {videoEmbedUrl ? (
+                <iframe
+                  src={videoEmbedUrl}
+                  title={lesson.imageAlt || lesson.title}
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="w-full h-full"
+                />
+              ) : (
+                <video
+                  src={resolvedVideoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="w-full h-full object-contain bg-black"
+                />
+              )}
+            </div>
+          ) : resolvedImageUrl && !imageError ? (
             <div className="relative w-full h-full">
               <img
-                src={lesson.imageUrl}
+                src={resolvedImageUrl}
                 alt={lesson.imageAlt || lesson.title}
                 referrerPolicy="no-referrer"
                 onError={() => setImageError(true)}

@@ -107,6 +107,10 @@ export const BLUEPRINT_LIMITS = {
   payerPhoneMax: 24,
   transactionRefMax: 64,
   adminNoteMax: 240,
+  mediaUrlMax: 1200,
+  mediaAltMax: 160,
+  imageUploadMaxBytes: 10 * 1024 * 1024,
+  videoUploadMaxBytes: 50 * 1024 * 1024,
 } as const;
 
 export const VERIFICATION_PAYMENT = {
@@ -178,6 +182,8 @@ export interface LessonItem {
   visualTheme: VisualTheme;
   imageUrl?: string;
   imageAlt?: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
   interactiveVisual?: 'binary-search';
   slides: LessonSlide[];
   quizQuestion: string;

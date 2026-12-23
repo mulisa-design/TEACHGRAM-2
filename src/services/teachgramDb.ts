@@ -1,11 +1,11 @@
 import {
   createUserWithEmailAndPassword,
-  GoogleAuthProvider,
   RecaptchaVerifier,
   sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type ConfirmationResult,
@@ -29,7 +29,16 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  db,
+  finishGoogleRedirectSignIn,
+  getReadableAuthError,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogleSmart,
+} from '../firebase';
 import {
   AUTHORIZED_ADMIN_EMAILS,
   BLUEPRINT_LIMITS,
@@ -299,12 +308,25 @@ function sanitizeStoredPhone(raw: string): string {
 let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
 let pendingRegistrationPhone = '';
 
+export {
+  finishGoogleRedirectSignIn,
+  getReadableAuthError,
+  googleProvider,
+  signInWithGoogleSmart,
+};
+
 export async function signInWithGoogle(): Promise<User> {
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  const cred = await signInWithPopup(auth, provider);
+  const cred = await signInWithPopup(auth, googleProvider);
   return cred.user;
 }
+
+// Call directly on button click (no await before it)
+export async function loginWithGoogle(): Promise<void> {
+  await signInWithRedirect(auth, googleProvider);
+}
+
+// Run once on app mount to finish redirect sign-in
+export const handleGoogleRedirect = finishGoogleRedirectSignIn;
 
 export async function signInWithEmail(
   email: string,
@@ -832,6 +854,17 @@ export async function fetchPublishedLessons(): Promise<LessonItem[]> {
         durationMinutes: Number(d.durationMinutes ?? 3),
         visibility: d.visibility === 'draft' ? 'draft' : 'published',
         visualTheme: (d.visualTheme || 'slate') as VisualTheme,
+        mediaUrl: typeof d.mediaUrl === 'string' && d.mediaUrl ? d.mediaUrl : undefined,
+        mediaType:
+          d.mediaType === 'image' || d.mediaType === 'video'
+            ? d.mediaType
+            : undefined,
+        imageUrl:
+          d.mediaType === 'image' && typeof d.mediaUrl === 'string' && d.mediaUrl
+            ? d.mediaUrl
+            : undefined,
+        imageAlt:
+          typeof d.mediaAlt === 'string' && d.mediaAlt ? d.mediaAlt : undefined,
         slides: Array.isArray(d.slides) ? (d.slides as LessonSlide[]) : [],
         quizQuestion: String(d.quizQuestion || ''),
         quizOptions: Array.isArray(d.quizOptions) ? d.quizOptions.map(String) : [],
@@ -882,6 +915,9 @@ export interface NewLessonDraft {
   subtopic: string;
   durationMinutes: number;
   visualTheme: VisualTheme;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  mediaAlt?: string;
   slides: LessonSlide[];
   quizQuestion: string;
   quizOptions: string[];
@@ -937,11 +973,22 @@ export async function publishLesson(
   );
   const cleanHandle = sanitizeHandle(profile.handle, user.uid);
   const cleanName = clampText(profile.displayName, BLUEPRINT_LIMITS.displayNameMax);
+  const cleanMediaUrl =
+    draft.mediaUrl && /^https?:\/\/.+/.test(draft.mediaUrl.trim())
+      ? draft.mediaUrl.trim().slice(0, BLUEPRINT_LIMITS.mediaUrlMax)
+      : '';
+  const cleanMediaType =
+    cleanMediaUrl && (draft.mediaType === 'image' || draft.mediaType === 'video')
+      ? draft.mediaType
+      : undefined;
+  const cleanMediaAlt = cleanMediaUrl
+    ? clampText(draft.mediaAlt || title, BLUEPRINT_LIMITS.mediaAltMax)
+    : '';
 
   try {
     const batch = writeBatch(db);
     const lessonRef = doc(db, 'lessons', lessonId);
-    batch.set(lessonRef, {
+    const lessonDoc: Record<string, unknown> = {
       authorId: user.uid,
       authorName: cleanName,
       authorHandle: cleanHandle,
@@ -962,10 +1009,27 @@ export async function publishLesson(
       commentsCount: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (cleanMediaUrl && cleanMediaType) {
+      lessonDoc.mediaUrl = cleanMediaUrl;
+      lessonDoc.mediaType = cleanMediaType;
+      if (cleanMediaAlt) {
+        lessonDoc.mediaAlt = cleanMediaAlt;
+      }
+    }
+    batch.set(lessonRef, lessonDoc);
 
     // Mirror into unified TEACHGRAM-DB collection
     const dbRef = doc(db, 'TEACHGRAM-DB', lessonId);
+    const dbDetails: Record<string, string | number | boolean> = {
+      subtopic,
+      durationMinutes,
+      slidesCount: cleanSlides.length,
+      quizQuestion,
+    };
+    if (cleanMediaType) {
+      dbDetails.mediaType = cleanMediaType;
+    }
     batch.set(dbRef, {
       recordId: lessonId,
       recordType: 'lesson_post',
@@ -988,12 +1052,7 @@ export async function publishLesson(
         score: 0,
         maxScore: 100,
       },
-      details: {
-        subtopic,
-        durationMinutes,
-        slidesCount: cleanSlides.length,
-        quizQuestion,
-      },
+      details: dbDetails,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1021,6 +1080,10 @@ export async function publishLesson(
       durationMinutes,
       visibility: 'published',
       visualTheme: draft.visualTheme,
+      mediaUrl: cleanMediaUrl || undefined,
+      mediaType: cleanMediaType,
+      imageUrl: cleanMediaType === 'image' ? cleanMediaUrl : undefined,
+      imageAlt: cleanMediaAlt || undefined,
       slides: cleanSlides,
       quizQuestion,
       quizOptions: cleanOptions,
@@ -1465,6 +1528,17 @@ export async function fetchAllLessonsForAdmin(): Promise<LessonItem[]> {
           durationMinutes: Number(d.durationMinutes ?? 3),
           visibility: d.visibility === 'draft' ? ('draft' as const) : ('published' as const),
           visualTheme: (d.visualTheme || 'slate') as VisualTheme,
+          mediaUrl: typeof d.mediaUrl === 'string' && d.mediaUrl ? d.mediaUrl : undefined,
+          mediaType:
+            d.mediaType === 'image' || d.mediaType === 'video'
+              ? d.mediaType
+              : undefined,
+          imageUrl:
+            d.mediaType === 'image' && typeof d.mediaUrl === 'string' && d.mediaUrl
+              ? d.mediaUrl
+              : undefined,
+          imageAlt:
+            typeof d.mediaAlt === 'string' && d.mediaAlt ? d.mediaAlt : undefined,
           slides: Array.isArray(d.slides) ? (d.slides as LessonSlide[]) : [],
           quizQuestion: String(d.quizQuestion || ''),
           quizOptions: Array.isArray(d.quizOptions) ? d.quizOptions.map(String) : [],

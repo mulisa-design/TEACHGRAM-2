@@ -1,4 +1,5 @@
-import { Heart, MessageCircle, Search } from 'lucide-react';
+import { Heart, MessageCircle, Play, Search } from 'lucide-react';
+import { getVideoEmbedUrl } from '../services/teachgramMedia';
 import { DISCIPLINES, type Discipline, type LessonItem } from '../types/teachgram';
 
 interface ExploreViewProps {
@@ -84,9 +85,39 @@ export function ExploreView({
               onClick={() => onSelectLesson(lesson)}
               className="group relative aspect-square bg-neutral-900 overflow-hidden text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600"
             >
-              {lesson.imageUrl ? (
+              {lesson.mediaType === 'video' && lesson.mediaUrl ? (
+                <>
+                  {getVideoEmbedUrl(lesson.mediaUrl) ? (
+                    <div className="w-full h-full p-3 sm:p-5 flex flex-col justify-between bg-neutral-900 text-slate-50">
+                      <span className="font-mono text-[10px] sm:text-xs text-sky-300 truncate">
+                        {lesson.discipline} · Video
+                      </span>
+                      <span className="font-display text-xs sm:text-base font-semibold leading-snug line-clamp-3">
+                        {lesson.title}
+                      </span>
+                      <span className="text-[10px] sm:text-xs text-slate-400 truncate">
+                        @{lesson.authorHandle}
+                      </span>
+                    </div>
+                  ) : (
+                    <video
+                      src={lesson.mediaUrl}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-black/65 text-white flex items-center justify-center"
+                  >
+                    <Play className="w-3 h-3 fill-white ml-0.5" />
+                  </span>
+                </>
+              ) : lesson.imageUrl || (lesson.mediaType === 'image' && lesson.mediaUrl) ? (
                 <img
-                  src={lesson.imageUrl}
+                  src={lesson.imageUrl || lesson.mediaUrl}
                   alt={lesson.imageAlt || lesson.title}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
