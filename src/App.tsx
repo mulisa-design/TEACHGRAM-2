@@ -2,6 +2,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AiTutorView } from './components/AiTutorView';
+import { AuthModal } from './components/AuthModal';
 import { ClassroomsView } from './components/ClassroomsView';
 import { CoursesView } from './components/CoursesView';
 import { CreateLessonModal } from './components/CreateLessonModal';
@@ -64,6 +65,7 @@ import {
   getConversationId,
   grantAdminAccess,
   incrementTeachGramDbMetric,
+  isUserAccountVerified,
   markConversationRead,
   publishConceptStory,
   publishLesson,
@@ -165,6 +167,8 @@ export default function App() {
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'signin' | 'register'>('signin');
   const [authRefreshTick, setAuthRefreshTick] = useState(0);
   const [isVerifiedAdmin, setIsVerifiedAdmin] = useState(false);
   const [adminMembers, setAdminMembers] = useState<AdminMemberItem[]>([]);
@@ -316,7 +320,7 @@ export default function App() {
 
     async function hydrateUser() {
       // Unverified email/password accounts cannot write to Firestore until verified
-      if (!activeUser.emailVerified) {
+      if (!isUserAccountVerified(activeUser)) {
         if (!cancelled) {
           setUserProfile(buildFallbackProfile(activeUser));
           setIsVerifiedAdmin(false);
@@ -562,6 +566,12 @@ export default function App() {
     [friendRequests, profileModalUid, user?.uid]
   );
 
+  const openAuthModal = (mode: 'signin' | 'register' = 'signin') => {
+    setAuthError(null);
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  };
+
   const handleSignIn = async () => {
     if (signingIn) return;
     setSigningIn(true);
@@ -583,15 +593,42 @@ export default function App() {
     }
   };
 
+  const handleGoogleSignInFromModal = async () => {
+    if (signingIn) return;
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      const signedInUser = await signInWithGoogle();
+      setAuthError(null);
+      showNotice(
+        `Signed in as ${signedInUser.displayName || signedInUser.email || 'Educator'}.`
+      );
+    } catch (err) {
+      const formatted = formatAuthError(err);
+      if (formatted.silent) {
+        return;
+      }
+      console.error('Google sign-in error:', formatted.code, err);
+      throw err;
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   const handleEmailSignIn = async (email: string, password: string) => {
     setAuthError(null);
     await signInWithEmail(email, password);
     showNotice(`Signed in as ${email}.`);
   };
 
-  const handleEmailRegister = async (email: string, password: string) => {
+  const handleEmailRegister = async (
+    email: string,
+    password: string,
+    displayName?: string,
+    phone?: string
+  ) => {
     setAuthError(null);
-    await registerWithEmail(email, password);
+    await registerWithEmail(email, password, displayName, phone);
     showNotice(`Account created for ${email}. Please verify your email inbox.`);
   };
 
@@ -936,13 +973,20 @@ export default function App() {
       showNotice(`Marked module completed for "${course.title}".`);
       return;
     }
-    const nextMetrics = await incrementTeachGramDbMetric(course, 'completions');
-    setDbRecords((prev) =>
-      prev.map((r) =>
-        r.recordId === course.recordId ? { ...r, metrics: nextMetrics } : r
-      )
-    );
-    showNotice('Course progress updated in TEACHGRAM-DB.');
+    try {
+      const nextMetrics = await incrementTeachGramDbMetric(course, 'completions');
+      setDbRecords((prev) =>
+        prev.map((r) =>
+          r.recordId === course.recordId ? { ...r, metrics: nextMetrics } : r
+        )
+      );
+      showNotice('Course progress updated in TEACHGRAM-DB.');
+    } catch (err) {
+      console.error('Failed updating course progress:', err);
+      showNotice(
+        'Could not save course progress to Firestore. Please verify your account email or refresh and try again.'
+      );
+    }
   };
 
   const handleCheckInSession = async (session: TeachGramDbRecord) => {
@@ -950,13 +994,20 @@ export default function App() {
       showNotice(`Checked in to "${session.title}".`);
       return;
     }
-    const nextMetrics = await incrementTeachGramDbMetric(session, 'completions');
-    setDbRecords((prev) =>
-      prev.map((r) =>
-        r.recordId === session.recordId ? { ...r, metrics: nextMetrics } : r
-      )
-    );
-    showNotice('Classroom attendance recorded in TEACHGRAM-DB.');
+    try {
+      const nextMetrics = await incrementTeachGramDbMetric(session, 'completions');
+      setDbRecords((prev) =>
+        prev.map((r) =>
+          r.recordId === session.recordId ? { ...r, metrics: nextMetrics } : r
+        )
+      );
+      showNotice('Classroom attendance recorded in TEACHGRAM-DB.');
+    } catch (err) {
+      console.error('Failed recording classroom check-in:', err);
+      showNotice(
+        'Could not save attendance to Firestore. Please refresh and try again.'
+      );
+    }
   };
 
   const handleGradeSubmission = async (
@@ -1406,7 +1457,7 @@ export default function App() {
           </div>
         )}
 
-        {user && !user.emailVerified && (
+        {user && !isUserAccountVerified(user) && (
           <div className="mx-3 sm:mx-4 mt-3 max-w-[935px] md:mx-auto border border-amber-200 bg-amber-50 text-amber-900 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
             <span>
               Signed in as <strong>{user.email}</strong>. Please verify your email
@@ -1598,14 +1649,24 @@ export default function App() {
                       {t.signOut}
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={handleSignIn}
-                      disabled={!authReady || signingIn}
-                      className="text-xs font-semibold text-blue-500 hover:text-blue-700 disabled:opacity-50 shrink-0 cursor-pointer"
-                    >
-                      {signingIn ? 'Signing in...' : 'Sign in'}
-                    </button>
+                    <div className="flex flex-col items-end gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openAuthModal('signin')}
+                        disabled={!authReady || signingIn}
+                        className="text-xs font-semibold text-blue-500 hover:text-blue-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        {signingIn ? 'Signing in...' : 'Sign in'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openAuthModal('register')}
+                        disabled={!authReady || signingIn}
+                        className="text-[11px] font-medium text-neutral-500 hover:text-neutral-900 disabled:opacity-50 cursor-pointer"
+                      >
+                        Create account
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -1798,7 +1859,7 @@ export default function App() {
                 records={allDbRecords}
                 currentUserId={user?.uid || null}
                 role={role}
-                onRequestSignIn={handleSignIn}
+                onRequestSignIn={() => openAuthModal('signin')}
                 onCreateRecord={handleCreateDbRecord}
                 onCompleteCourse={handleCompleteCourse}
                 onGradeSubmission={handleGradeSubmission}
@@ -1811,7 +1872,7 @@ export default function App() {
                 records={allDbRecords}
                 currentUserId={user?.uid || null}
                 role={role}
-                onRequestSignIn={handleSignIn}
+                onRequestSignIn={() => openAuthModal('signin')}
                 onCreateRecord={handleCreateDbRecord}
                 onCheckInSession={handleCheckInSession}
               />
@@ -1856,7 +1917,7 @@ export default function App() {
                 quizProgressMap={quizProgressMap}
                 studyNotesMap={studyNotesMap}
                 isSignedIn={Boolean(user)}
-                onRequestSignIn={handleSignIn}
+                onRequestSignIn={() => openAuthModal('signin')}
                 onSelectLesson={(lesson) => setDetailLessonId(lesson.id)}
                 onToggleBookmark={handleToggleBookmark}
               />
@@ -1878,7 +1939,7 @@ export default function App() {
                 onAnswerQuizChallenge={handleAnswerQuizChallenge}
                 onOpenLesson={(lesson) => setDetailLessonId(lesson.id)}
                 onOpenProfile={setProfileModalUid}
-                onRequestSignIn={handleSignIn}
+                onRequestSignIn={() => openAuthModal('signin')}
               />
             )}
 
@@ -1892,7 +1953,7 @@ export default function App() {
                 followingIds={followingIds}
                 conversations={conversations}
                 verifiedUserIds={verifiedUserIds}
-                onRequestSignIn={handleSignIn}
+                onRequestSignIn={() => openAuthModal('signin')}
                 onSendFriendRequest={handleSendFriendRequest}
                 onAcceptFriendRequest={handleAcceptFriendRequest}
                 onDeclineOrCancelRequest={handleDeclineOrCancelRequest}
@@ -1922,7 +1983,7 @@ export default function App() {
                 checksPassedCount={checksPassedCount}
                 verifiedUserIds={verifiedUserIds}
                 myVerificationRequest={myVerificationRequest}
-                onRequestSignIn={handleSignIn}
+                onRequestSignIn={() => openAuthModal('signin')}
                 onSignOut={handleSignOut}
                 onChangeRole={handleRoleChange}
                 onChangeInstitution={setInstitutionName}
@@ -1994,7 +2055,7 @@ export default function App() {
         isOpen={composerOpen}
         isSignedIn={Boolean(user)}
         onClose={() => setComposerOpen(false)}
-        onRequestSignIn={handleSignIn}
+        onRequestSignIn={() => openAuthModal('signin')}
         onPublish={handlePublishLesson}
       />
 
@@ -2052,7 +2113,7 @@ export default function App() {
         isSignedIn={Boolean(user)}
         defaultDiscipline={userProfile?.discipline || 'Physics'}
         onClose={() => setCreateStoryOpen(false)}
-        onRequestSignIn={handleSignIn}
+        onRequestSignIn={() => openAuthModal('signin')}
         onPublishStory={handlePublishStory}
       />
 
@@ -2091,8 +2152,22 @@ export default function App() {
         isVerifiedAccount={user ? verifiedUserIds.has(user.uid) : false}
         currentRequest={myVerificationRequest}
         onClose={() => setVerificationModalOpen(false)}
-        onRequestSignIn={handleSignIn}
+        onRequestSignIn={() => openAuthModal('signin')}
         onSubmitPayment={handleSubmitVerificationPayment}
+      />
+
+      <AuthModal
+        isOpen={authModalOpen}
+        defaultMode={authModalMode}
+        googleLoading={signingIn}
+        onClose={() => setAuthModalOpen(false)}
+        onGoogleSignIn={handleGoogleSignInFromModal}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailRegister={handleEmailRegister}
+        onPhoneSuccess={(msg) => {
+          setAuthError(null);
+          showNotice(msg);
+        }}
       />
     </div>
   );

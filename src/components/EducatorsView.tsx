@@ -196,7 +196,7 @@ export function EducatorsView({
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold bg-blue-500 hover:bg-blue-600 text-white rounded-lg transition-colors cursor-pointer"
               >
                 <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Sign in with Google</span>
+                <span>Sign in / Create account</span>
               </button>
             )}
           </div>

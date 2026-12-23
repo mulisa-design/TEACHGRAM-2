@@ -219,6 +219,11 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "phone": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s]*$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

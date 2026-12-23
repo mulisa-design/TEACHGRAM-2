@@ -1,10 +1,14 @@
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
+  RecaptchaVerifier,
   sendEmailVerification,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
+  updateProfile,
+  type ConfirmationResult,
   type User,
 } from 'firebase/auth';
 import {
@@ -144,7 +148,8 @@ export function formatAuthError(error: unknown): FormattedAuthError {
 
   const resolvedCode =
     code ||
-    (rawMessage.includes('PASSWORD_LOGIN_DISABLED')
+    (rawMessage.includes('PASSWORD_LOGIN_DISABLED') ||
+    rawMessage.includes('ADMIN_ONLY_OPERATION')
       ? 'auth/operation-not-allowed'
       : rawMessage.includes('INVALID_LOGIN_CREDENTIALS')
       ? 'auth/invalid-credential'
@@ -172,7 +177,7 @@ export function formatAuthError(error: unknown): FormattedAuthError {
       return {
         code: resolvedCode,
         message:
-          'Email/Password sign-in is disabled in Firebase Console. Sign in with Google instead, or enable Email/Password under Authentication → Sign-in method.',
+          'This sign-in method (Email/Password or Phone) is disabled in Firebase Console. Use Google Sign-In instead, or enable it under Authentication → Sign-in method.',
       };
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
@@ -225,6 +230,33 @@ export function formatAuthError(error: unknown): FormattedAuthError {
         code: resolvedCode,
         message: 'This account has been disabled by an administrator.',
       };
+    case 'auth/invalid-phone-number':
+    case 'auth/missing-phone-number':
+      return {
+        code: resolvedCode,
+        message:
+          'Enter a valid phone number with country code (for example, +250795500613).',
+      };
+    case 'auth/invalid-verification-code':
+      return {
+        code: resolvedCode,
+        message: 'Invalid 6-digit verification code. Please check the SMS and try again.',
+      };
+    case 'auth/code-expired':
+      return {
+        code: resolvedCode,
+        message: 'That verification code expired. Please request a new SMS code.',
+      };
+    case 'auth/captcha-check-failed':
+      return {
+        code: resolvedCode,
+        message: 'Security verification failed. Refresh the page and try sending the SMS code again.',
+      };
+    case 'auth/quota-exceeded':
+      return {
+        code: resolvedCode,
+        message: 'SMS quota exceeded for this project. Try signing in with Email or Google.',
+      };
     case 'auth/internal-error':
       return {
         code: resolvedCode,
@@ -238,6 +270,34 @@ export function formatAuthError(error: unknown): FormattedAuthError {
       };
   }
 }
+
+export function isUserAccountVerified(user: User | null): boolean {
+  if (!user) return false;
+  return Boolean(
+    user.emailVerified || (user.phoneNumber && user.phoneNumber.length >= 6)
+  );
+}
+
+export function normalizePhoneNumber(raw: string): string {
+  const cleaned = raw.trim().replace(/[\s\-()]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('+')) return cleaned;
+  // Local Rwanda mobile number convenience (078/079/072/073 -> +2507...)
+  if (/^07\d{8}$/.test(cleaned)) {
+    return `+250${cleaned.slice(1)}`;
+  }
+  if (/^2507\d{8}$/.test(cleaned)) {
+    return `+${cleaned}`;
+  }
+  return cleaned;
+}
+
+function sanitizeStoredPhone(raw: string): string {
+  return raw.replace(/[^0-9+\-\s]/g, '').trim().slice(0, BLUEPRINT_LIMITS.payerPhoneMax);
+}
+
+let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
+let pendingRegistrationPhone = '';
 
 export async function signInWithGoogle(): Promise<User> {
   const provider = new GoogleAuthProvider();
@@ -256,14 +316,70 @@ export async function signInWithEmail(
 
 export async function registerWithEmail(
   email: string,
-  password: string
+  password: string,
+  displayName?: string,
+  phone?: string
 ): Promise<User> {
+  pendingRegistrationPhone = phone ? sanitizeStoredPhone(phone) : '';
   const cred = await createUserWithEmailAndPassword(
     auth,
     email.trim(),
     password
   );
+  const cleanName = clampText(displayName || '', BLUEPRINT_LIMITS.displayNameMax);
+  if (cleanName) {
+    await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+  }
   await sendEmailVerification(cred.user);
+  return cred.user;
+}
+
+export function clearRecaptchaVerifier(): void {
+  if (activeRecaptchaVerifier) {
+    try {
+      activeRecaptchaVerifier.clear();
+    } catch {
+      // ignore cleanup errors if DOM node already unmounted
+    }
+    activeRecaptchaVerifier = null;
+  }
+}
+
+export async function sendPhoneOtp(
+  rawPhone: string,
+  containerElement: HTMLElement
+): Promise<ConfirmationResult> {
+  const formatted = normalizePhoneNumber(rawPhone);
+  if (!/^\+\d{8,15}$/.test(formatted)) {
+    const err = new Error(
+      'Enter a valid phone number with country code (for example, +250795500613).'
+    ) as Error & { code?: string };
+    err.code = 'auth/invalid-phone-number';
+    throw err;
+  }
+  clearRecaptchaVerifier();
+  activeRecaptchaVerifier = new RecaptchaVerifier(auth, containerElement, {
+    size: 'invisible',
+  });
+  try {
+    return await signInWithPhoneNumber(auth, formatted, activeRecaptchaVerifier);
+  } catch (err) {
+    clearRecaptchaVerifier();
+    throw err;
+  }
+}
+
+export async function confirmPhoneOtp(
+  confirmation: ConfirmationResult,
+  code: string,
+  displayName?: string
+): Promise<User> {
+  const cred = await confirmation.confirm(code.trim());
+  const cleanName = clampText(displayName || '', BLUEPRINT_LIMITS.displayNameMax);
+  if (cleanName && !cred.user.displayName) {
+    await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+  }
+  clearRecaptchaVerifier();
   return cred.user;
 }
 
@@ -272,18 +388,24 @@ export async function resendVerificationEmail(user: User): Promise<void> {
 }
 
 export async function signOutUser(): Promise<void> {
+  clearRecaptchaVerifier();
+  pendingRegistrationPhone = '';
   await signOut(auth);
 }
 
 export function buildFallbackProfile(user: User): EducatorItem {
+  const rawBase =
+    (user.displayName || '').trim() ||
+    (user.email?.split('@')[0] || '').trim() ||
+    (user.phoneNumber ? `member_${user.phoneNumber.replace(/\D/g, '').slice(-4)}` : '') ||
+    'Educator';
   const displayName =
-    clampText(
-      (user.displayName || '').trim() ||
-        (user.email?.split('@')[0] || '').trim() ||
-        'Educator',
-      BLUEPRINT_LIMITS.displayNameMax
-    ) || 'Educator';
-  const handle = sanitizeHandle(user.email?.split('@')[0] || displayName, user.uid);
+    clampText(rawBase, BLUEPRINT_LIMITS.displayNameMax) || 'Educator';
+  const handle = sanitizeHandle(
+    user.email?.split('@')[0] ||
+      (user.phoneNumber ? `user_${user.phoneNumber.replace(/\D/g, '').slice(-6)}` : displayName),
+    user.uid
+  );
   const initials = makeInitials(displayName);
   return {
     uid: user.uid,
@@ -306,21 +428,33 @@ export async function ensureUserRecords(user: User): Promise<EducatorItem> {
   const displayName = fallback.displayName;
   const handle = fallback.handle;
   const initials = fallback.avatarInitials;
+  const resolvedPhone = sanitizeStoredPhone(
+    user.phoneNumber || pendingRegistrationPhone || ''
+  );
 
   // Ensure private PII document exists
   try {
     const privateRef = doc(db, 'users', uid, 'private', 'info');
     const privateSnap = await getDoc(privateRef);
+    const emailValue =
+      clampText((user.email || '').trim(), 160) ||
+      `phone_${uid.slice(0, 10)}@teachgram.app`;
     if (!privateSnap.exists()) {
       await setDoc(privateRef, {
         uid,
-        email:
-          clampText((user.email || '').trim(), 160) || 'unknown@teachgram.app',
+        email: emailValue,
         displayName,
+        ...(resolvedPhone ? { phone: resolvedPhone } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    } else if (resolvedPhone && !privateSnap.data()?.phone) {
+      await updateDoc(privateRef, {
+        phone: resolvedPhone,
+        updatedAt: serverTimestamp(),
+      });
     }
+    pendingRegistrationPhone = '';
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, privatePath);
   }
@@ -598,9 +732,16 @@ export async function incrementTeachGramDbMetric(
   metricKey: 'likes' | 'views' | 'completions'
 ): Promise<TeachGramMetrics> {
   const path = `TEACHGRAM-DB/${record.recordId}`;
+  const baseMetrics: TeachGramMetrics = {
+    likes: Math.max(0, Math.round(Number(record.metrics?.likes) || 0)),
+    views: Math.max(0, Math.round(Number(record.metrics?.views) || 0)),
+    completions: Math.max(0, Math.round(Number(record.metrics?.completions) || 0)),
+    score: Math.max(0, Math.round(Number(record.metrics?.score) || 0)),
+    maxScore: Math.max(0, Math.round(Number(record.metrics?.maxScore) || 0)),
+  };
   const nextMetrics: TeachGramMetrics = {
-    ...record.metrics,
-    [metricKey]: record.metrics[metricKey] + 1,
+    ...baseMetrics,
+    [metricKey]: baseMetrics[metricKey] + 1,
   };
   try {
     await updateDoc(doc(db, 'TEACHGRAM-DB', record.recordId), {
