@@ -65,6 +65,7 @@ import {
   formatAuthError,
   getConversationId,
   grantAdminAccess,
+  handleGoogleSignIn,
   incrementTeachGramDbMetric,
   isUserAccountVerified,
   loginWithGoogle,
@@ -597,20 +598,12 @@ export default function App() {
     setSigningIn(true);
     setAuthError(null);
     try {
-      const signedInUser = await signInWithGoogleSmart();
-      if (!signedInUser) {
-        showNotice('Popup was blocked by your browser. Redirecting to Google sign-in...');
-        return;
-      }
-      setAuthError(null);
-      showNotice(
-        `Signed in as ${signedInUser.displayName || signedInUser.email || 'Educator'}.`
-      );
-    } catch (err) {
-      const formatted = formatAuthError(err);
-      if (!formatted.silent) {
-        console.error('Google sign-in error:', formatted.code, err);
-        setAuthError(formatted.message);
+      const cred = await handleGoogleSignIn(auth, setAuthError);
+      if (cred?.user) {
+        setAuthError(null);
+        showNotice(
+          `Signed in as ${cred.user.displayName || cred.user.email || 'Educator'}.`
+        );
       }
     } finally {
       setSigningIn(false);

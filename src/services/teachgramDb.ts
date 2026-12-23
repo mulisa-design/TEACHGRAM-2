@@ -36,6 +36,7 @@ import {
   getReadableAuthError,
   googleProvider,
   handleFirestoreError,
+  handleGoogleSignIn,
   OperationType,
   signInWithGoogleSmart,
 } from '../firebase';
@@ -179,7 +180,7 @@ export function formatAuthError(error: unknown): FormattedAuthError {
         typeof window !== 'undefined' ? window.location.hostname : 'this domain';
       return {
         code: resolvedCode,
-        message: `Domain "${host}" is not authorized in Firebase Console (Authentication → Settings → Authorized domains).`,
+        message: `Domain "${host}" yanze kuri authDomain (${auth.app.options.authDomain}).`,
       };
     }
     case 'auth/operation-not-allowed':
@@ -312,6 +313,7 @@ export {
   finishGoogleRedirectSignIn,
   getReadableAuthError,
   googleProvider,
+  handleGoogleSignIn,
   signInWithGoogleSmart,
 };
 

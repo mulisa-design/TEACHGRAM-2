@@ -5,7 +5,9 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
+  type Auth,
   type User,
+  type UserCredential,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -16,6 +18,46 @@ export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export async function handleGoogleSignIn(
+  authInstance: Auth,
+  setBannerError: (message: string | null) => void
+): Promise<UserCredential | null> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    return await signInWithPopup(authInstance, provider);
+  } catch (err) {
+    const errObj = (err || {}) as { code?: string; message?: string };
+    const code = errObj.code || '';
+
+    // 1. Niba ari popup yafunzwe cyangwa yakuweho, ntukavuge ko domain itazwi
+    if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') {
+      setBannerError(
+        'Popup yahagaritswe na browser. Tugiye gukoresha redirect...'
+      );
+      await signInWithRedirect(authInstance, provider);
+      return null;
+    }
+
+    // 2. Niba Firebase koko ivuze ko domain itazwi, reba niba authDomain ari yo
+    if (code === 'auth/unauthorized-domain') {
+      const host =
+        typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      setBannerError(
+        `Domain "${host}" yanze kuri authDomain (${authInstance.app.options.authDomain}).`
+      );
+      return null;
+    }
+
+    if (code === 'auth/popup-closed-by-user') {
+      return null;
+    }
+
+    setBannerError(errObj.message || 'Kwinjira na Google byanze.');
+    return null;
+  }
+}
 
 export async function signInWithGoogleSmart(): Promise<User | null> {
   try {
@@ -47,15 +89,15 @@ export function getReadableAuthError(
   const errObj = (err || {}) as { code?: string; message?: string };
   switch (errObj.code) {
     case 'auth/popup-blocked':
-      return 'Popup was blocked by your browser. Redirecting to Google sign-in...';
+      return 'Popup yahagaritswe na browser. Tugiye gukoresha redirect...';
     case 'auth/popup-closed-by-user':
       return 'Sign-in popup was closed before completing.';
     case 'auth/unauthorized-domain':
-      return `Domain "${hostname}" is not authorized in Firebase Console (Authentication → Settings → Authorized domains).`;
+      return `Domain "${hostname}" yanze kuri authDomain (${auth.app.options.authDomain}).`;
     case 'auth/operation-not-allowed':
       return 'This sign-in method is disabled in Firebase Console. Enable it under Authentication → Sign-in method.';
     default:
-      return errObj.message || 'Google sign-in failed.';
+      return errObj.message || 'Kwinjira na Google byanze.';
   }
 }
 
