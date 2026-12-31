@@ -339,7 +339,7 @@ export function CreateStoryModal({
                     </span>
                   </label>
                   <p className="text-[11px] text-neutral-500">
-                    JPG/PNG/WebP/GIF ≤25 MB · MP4/WebM/MOV ≤200 MB
+                    JPG/PNG/WebP/GIF ≤25 MB · MP4/WebM/MOV ≤800 MB
                   </p>
                   {uploading && uploadProgress !== null && (
                     <div className="space-y-1">

@@ -323,14 +323,14 @@ export interface UploadLessonMediaResult {
 let storageAvailabilityPromise: Promise<boolean> | null = null;
 
 async function isFirebaseStorageReady(): Promise<boolean> {
-  const bucket = app.options.storageBucket;
-  if (!bucket) return false;
+  if (!app.options.storageBucket) return false;
   if (!storageAvailabilityPromise) {
-    storageAvailabilityPromise = fetch(
-      `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o?maxResults=1`,
-      { method: 'GET' }
-    )
-      .then((resp) => resp.status !== 404)
+    storageAvailabilityPromise = fetch('/api/storage-status', { method: 'GET' })
+      .then(async (resp) => {
+        if (!resp.ok) return false;
+        const data = (await resp.json()) as { ready?: boolean };
+        return Boolean(data.ready);
+      })
       .catch(() => false);
   }
   return storageAvailabilityPromise;

@@ -260,12 +260,12 @@ export default function App() {
     async function loadPublicData() {
       try {
         const [
-          lessonsData,
-          educatorsData,
-          ecosystemData,
-          storiesData,
-          verifiedIdsData,
-        ] = await Promise.all([
+          lessonsRes,
+          educatorsRes,
+          ecosystemRes,
+          storiesRes,
+          verifiedIdsRes,
+        ] = await Promise.allSettled([
           fetchPublishedLessons(),
           fetchCommunityEducators(),
           fetchTeachGramDbRecords(user?.uid || null),
@@ -273,14 +273,12 @@ export default function App() {
           fetchVerifiedUserIds(),
         ]);
         if (!cancelled) {
-          setCommunityLessons(lessonsData);
-          setCommunityEducators(educatorsData);
-          setDbRecords(ecosystemData);
-          setCommunityStories(storiesData);
-          setVerifiedUserIds(verifiedIdsData);
+          if (lessonsRes.status === 'fulfilled') setCommunityLessons(lessonsRes.value);
+          if (educatorsRes.status === 'fulfilled') setCommunityEducators(educatorsRes.value);
+          if (ecosystemRes.status === 'fulfilled') setDbRecords(ecosystemRes.value);
+          if (storiesRes.status === 'fulfilled') setCommunityStories(storiesRes.value);
+          if (verifiedIdsRes.status === 'fulfilled') setVerifiedUserIds(verifiedIdsRes.value);
         }
-      } catch (err) {
-        console.error('Failed loading public TeachGram feed:', err);
       } finally {
         if (!cancelled) setLoadingFeed(false);
       }
@@ -293,8 +291,9 @@ export default function App() {
   }, [authReady, user?.uid]);
 
   // Real-time Firestore listeners for Friends, Requests, DMs & Verification Status
+  const activeUid = user?.uid || null;
   useEffect(() => {
-    if (!authReady || !user) {
+    if (!authReady || !activeUid) {
       setFriends([]);
       setFriendRequests([]);
       setConversations([]);
@@ -304,15 +303,24 @@ export default function App() {
       return;
     }
 
-    const unsubFriends = subscribeFriends(user.uid, setFriends);
-    const unsubRequests = subscribeFriendRequests(user.uid, setFriendRequests);
+    const ignoreListenerError = () => {
+      // Transient permission/sign-out errors are handled safely without uncaught throws
+    };
+    const unsubFriends = subscribeFriends(activeUid, setFriends, ignoreListenerError);
+    const unsubRequests = subscribeFriendRequests(
+      activeUid,
+      setFriendRequests,
+      ignoreListenerError
+    );
     const unsubConversations = subscribeConversations(
-      user.uid,
-      setConversations
+      activeUid,
+      setConversations,
+      ignoreListenerError
     );
     const unsubVerification = subscribeMyVerificationRequest(
-      user.uid,
-      setMyVerificationRequest
+      activeUid,
+      setMyVerificationRequest,
+      ignoreListenerError
     );
 
     return () => {
@@ -321,7 +329,7 @@ export default function App() {
       unsubConversations();
       unsubVerification();
     };
-  }, [authReady, user]);
+  }, [authReady, activeUid]);
 
   // Load user-specific records once authenticated
   useEffect(() => {
@@ -409,12 +417,12 @@ export default function App() {
         setIsVerifiedAdmin(adminOk);
         if (adminOk) {
           const [
-            adminsList,
-            allAdminRecords,
-            allAdminLessons,
-            verificationReqs,
-            verifiedIdsData,
-          ] = await Promise.all([
+            adminsRes,
+            allAdminRecordsRes,
+            allAdminLessonsRes,
+            verificationReqsRes,
+            verifiedIdsRes,
+          ] = await Promise.allSettled([
             fetchAdminMembers(),
             fetchAllTeachGramDbRecordsForAdmin(),
             fetchAllLessonsForAdmin(),
@@ -422,11 +430,13 @@ export default function App() {
             fetchVerifiedUserIds(),
           ]);
           if (!cancelled) {
-            setAdminMembers(adminsList);
-            setDbRecords(allAdminRecords);
-            setCommunityLessons(allAdminLessons);
-            setAdminVerificationRequests(verificationReqs);
-            setVerifiedUserIds(verifiedIdsData);
+            if (adminsRes.status === 'fulfilled') setAdminMembers(adminsRes.value);
+            if (allAdminRecordsRes.status === 'fulfilled') setDbRecords(allAdminRecordsRes.value);
+            if (allAdminLessonsRes.status === 'fulfilled') setCommunityLessons(allAdminLessonsRes.value);
+            if (verificationReqsRes.status === 'fulfilled') {
+              setAdminVerificationRequests(verificationReqsRes.value);
+            }
+            if (verifiedIdsRes.status === 'fulfilled') setVerifiedUserIds(verifiedIdsRes.value);
           }
         }
       }
@@ -441,14 +451,16 @@ export default function App() {
     };
   }, [authReady, user, authRefreshTick]);
 
-  // Sync user's liked state for community lessons
+  // Sync user's liked state for published community lessons
   useEffect(() => {
-    if (!authReady || !user || communityLessons.length === 0) return;
-    const uid = user.uid;
-    const ids = communityLessons.map((l) => l.id);
+    if (!authReady || !activeUid || communityLessons.length === 0) return;
+    const ids = communityLessons
+      .filter((l) => l.visibility === 'published')
+      .map((l) => l.id);
+    if (ids.length === 0) return;
     let cancelled = false;
 
-    fetchUserLikedCommunityIds(uid, ids)
+    fetchUserLikedCommunityIds(activeUid, ids)
       .then((communityLiked) => {
         if (cancelled) return;
         setLikedIds((prev) => {
@@ -457,14 +469,14 @@ export default function App() {
           return next;
         });
       })
-      .catch((err) => {
-        console.error('Error loading user likes:', err);
+      .catch(() => {
+        // Ignore transient permission/deletion errors while refreshing feed
       });
 
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, communityLessons]);
+  }, [authReady, activeUid, communityLessons]);
 
   const allLessons = useMemo(() => {
     const starterAdjusted = STARTER_LESSONS.map((lesson) => ({

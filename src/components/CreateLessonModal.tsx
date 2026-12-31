@@ -736,7 +736,7 @@ export function CreateLessonModal({
                     </p>
                     <p className="text-xs text-neutral-500">
                       Select up to {BLUEPRINT_LIMITS.maxCarouselMedia} items for an
-                      Instagram-style carousel (JPG/PNG/WebP/GIF ≤25 MB, MP4/WebM/MOV ≤200 MB)
+                      Instagram-style carousel (JPG/PNG/WebP/GIF ≤25 MB, MP4/WebM/MOV ≤800 MB)
                     </p>
                   </div>
                   <span className="px-4 py-2 text-xs font-semibold bg-blue-500 text-white rounded-lg hover:bg-blue-600">

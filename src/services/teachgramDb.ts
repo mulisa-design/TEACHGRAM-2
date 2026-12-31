@@ -1717,7 +1717,8 @@ function mapFriendRequestDoc(
 
 export function subscribeFriends(
   uid: string,
-  onUpdate: (friends: FriendConnectionItem[]) => void
+  onUpdate: (friends: FriendConnectionItem[]) => void,
+  onError?: (error: Error) => void
 ): Unsubscribe {
   const path = `users/${uid}/friends`;
   const q = query(
@@ -1751,6 +1752,10 @@ export function subscribeFriends(
       onUpdate(list);
     },
     (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
@@ -1758,7 +1763,8 @@ export function subscribeFriends(
 
 export function subscribeFriendRequests(
   uid: string,
-  onUpdate: (requests: FriendRequestItem[]) => void
+  onUpdate: (requests: FriendRequestItem[]) => void,
+  onError?: (error: Error) => void
 ): Unsubscribe {
   const path = 'friendRequests';
   let incomingList: FriendRequestItem[] = [];
@@ -1792,6 +1798,10 @@ export function subscribeFriendRequests(
       emitMerged();
     },
     (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
@@ -1805,6 +1815,10 @@ export function subscribeFriendRequests(
       emitMerged();
     },
     (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
@@ -1962,7 +1976,8 @@ function mapConversationDoc(
 
 export function subscribeConversations(
   uid: string,
-  onUpdate: (conversations: ConversationItem[]) => void
+  onUpdate: (conversations: ConversationItem[]) => void,
+  onError?: (error: Error) => void
 ): Unsubscribe {
   const path = 'conversations';
   let listA: ConversationItem[] = [];
@@ -1996,6 +2011,10 @@ export function subscribeConversations(
       emit();
     },
     (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
@@ -2009,6 +2028,10 @@ export function subscribeConversations(
       emit();
     },
     (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
@@ -2434,7 +2457,8 @@ export async function fetchVerifiedUserIds(): Promise<Set<string>> {
 
 export function subscribeMyVerificationRequest(
   uid: string,
-  onUpdate: (req: VerificationRequestItem | null) => void
+  onUpdate: (req: VerificationRequestItem | null) => void,
+  onError?: (error: Error) => void
 ): Unsubscribe {
   const path = `verificationRequests/${uid}`;
   return onSnapshot(
@@ -2449,6 +2473,10 @@ export function subscribeMyVerificationRequest(
       );
     },
     (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       handleFirestoreError(error, OperationType.GET, path);
     }
   );

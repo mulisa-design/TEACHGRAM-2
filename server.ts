@@ -17,7 +17,7 @@ const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 800 * 1024 * 1024;
 
 const MIME_TO_EXT: Record<string, { ext: string; type: 'image' | 'video' }> = {
   'image/jpeg': { ext: 'jpg', type: 'image' },
@@ -165,6 +165,46 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'teachgram' });
+  });
+
+  let cachedStorageStatus: { ready: boolean; checkedAt: number } | null = null;
+  app.get('/api/storage-status', async (_req, res) => {
+    const now = Date.now();
+    if (cachedStorageStatus && now - cachedStorageStatus.checkedAt < 5 * 60 * 1000) {
+      res.json({ ready: cachedStorageStatus.ready });
+      return;
+    }
+
+    let bucket = process.env.VITE_FIREBASE_STORAGE_BUCKET || '';
+    if (!bucket) {
+      try {
+        const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+        const raw = fs.readFileSync(configPath, 'utf8');
+        const parsed = JSON.parse(raw) as { storageBucket?: string };
+        bucket = typeof parsed.storageBucket === 'string' ? parsed.storageBucket : '';
+      } catch {
+        bucket = '';
+      }
+    }
+
+    if (!bucket || !/^[a-z0-9._-]+$/i.test(bucket)) {
+      cachedStorageStatus = { ready: false, checkedAt: now };
+      res.json({ ready: false });
+      return;
+    }
+
+    try {
+      const probe = await fetch(
+        `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o?maxResults=1`,
+        { method: 'GET', signal: AbortSignal.timeout(4000) }
+      );
+      const ready = probe.status !== 404;
+      cachedStorageStatus = { ready, checkedAt: now };
+      res.json({ ready });
+    } catch {
+      cachedStorageStatus = { ready: false, checkedAt: now };
+      res.json({ ready: false });
+    }
   });
 
   // Upload images & videos via memory-safe streaming when Firebase Storage isn't enabled yet
@@ -527,9 +567,10 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`TeachGram server listening on http://0.0.0.0:${PORT}`);
   });
+  server.requestTimeout = 30 * 60 * 1000;
 }
 
 startServer().catch((err) => {

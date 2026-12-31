@@ -111,7 +111,7 @@ export const BLUEPRINT_LIMITS = {
   mediaAltMax: 160,
   maxCarouselMedia: 6,
   imageUploadMaxBytes: 25 * 1024 * 1024,
-  videoUploadMaxBytes: 200 * 1024 * 1024,
+  videoUploadMaxBytes: 800 * 1024 * 1024,
 } as const;
 
 export type MediaAspect = 'square' | 'portrait' | 'landscape';
