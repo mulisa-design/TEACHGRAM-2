@@ -116,10 +116,19 @@ export function LessonCard({
         ]
       : [];
 
+  const isPureMediaPost =
+    !lesson.interactiveVisual &&
+    carouselMedia.length > 0 &&
+    (lesson.subtopic === 'Photo Post' ||
+      lesson.subtopic === 'Video Post' ||
+      lesson.subtopic === 'Gallery');
+
   const mediaSlideCount = lesson.interactiveVisual
     ? 1
     : carouselMedia.length;
-  const totalSlides = mediaSlideCount + lesson.slides.length + 1;
+  const totalSlides = isPureMediaPost
+    ? mediaSlideCount
+    : mediaSlideCount + lesson.slides.length + 1;
   const quizSlideIndex = totalSlides - 1;
 
   const [slideIndex, setSlideIndex] = useState(0);
@@ -193,7 +202,9 @@ export function LessonCard({
       onShareLesson(lesson);
       return;
     }
-    const shareText = `${lesson.title} — by ${lesson.authorName} on TeachGram`;
+    const shareText = isPureMediaPost
+      ? `${lesson.caption} — by ${lesson.authorName} on TeachGram`
+      : `${lesson.title} — by ${lesson.authorName} on TeachGram`;
     if (navigator.clipboard) {
       navigator.clipboard.writeText(shareText).catch(() => {});
     }
@@ -265,7 +276,9 @@ export function LessonCard({
               )}
             </div>
             <p className="text-xs text-neutral-500 truncate">
-              {lesson.authorName} · {lesson.discipline}
+              {isPureMediaPost
+                ? lesson.authorName
+                : `${lesson.authorName} · ${lesson.discipline}`}
             </p>
           </div>
         </div>
@@ -281,16 +294,18 @@ export function LessonCard({
 
         {menuOpen && (
           <div className="absolute right-0 top-12 z-20 w-48 bg-white border border-neutral-200 rounded-xl shadow-lg py-1 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setSlideIndex(quizSlideIndex);
-                setMenuOpen(false);
-              }}
-              className="w-full px-4 py-2.5 text-left text-neutral-800 hover:bg-neutral-50 cursor-pointer"
-            >
-              Jump to Quick Check
-            </button>
+            {!isPureMediaPost && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSlideIndex(quizSlideIndex);
+                  setMenuOpen(false);
+                }}
+                className="w-full px-4 py-2.5 text-left text-neutral-800 hover:bg-neutral-50 cursor-pointer"
+              >
+                Jump to Quick Check
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -325,7 +340,7 @@ export function LessonCard({
                 className="w-full px-4 py-2.5 text-left text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete Lesson</span>
+                <span>{isPureMediaPost ? 'Delete Post' : 'Delete Lesson'}</span>
               </button>
             )}
           </div>
@@ -401,7 +416,7 @@ export function LessonCard({
                 }
                 className={`w-full h-full object-cover ${activeFilterClass}`}
               />
-              {slideIndex === 0 && (
+              {slideIndex === 0 && !isPureMediaPost && (
                 <>
                   <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none" />
                   <div className="absolute bottom-3 left-3.5 right-14 text-white text-xs font-medium">
@@ -539,9 +554,11 @@ export function LessonCard({
           </button>
         )}
 
-        <div className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-black/65 text-white font-mono tabular-nums text-[11px]">
-          {slideIndex + 1}/{totalSlides}
-        </div>
+        {totalSlides > 1 && (
+          <div className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-black/65 text-white font-mono tabular-nums text-[11px]">
+            {slideIndex + 1}/{totalSlides}
+          </div>
+        )}
       </div>
 
       {/* Instagram Action Bar */}
@@ -581,37 +598,41 @@ export function LessonCard({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setSlideIndex(quizSlideIndex)}
-            aria-label="Quick Check"
-            className={`inline-flex items-center gap-1 text-xs font-medium cursor-pointer ${
-              quizProgress?.isCorrect
-                ? 'text-emerald-600'
-                : 'text-neutral-600 hover:text-neutral-900'
-            }`}
-          >
-            <HelpCircle className="w-5 h-5" />
-            <span className="hidden sm:inline">
-              {quizProgress?.isCorrect ? 'Passed' : 'Quiz'}
-            </span>
-          </button>
+          {!isPureMediaPost && (
+            <button
+              type="button"
+              onClick={() => setSlideIndex(quizSlideIndex)}
+              aria-label="Quick Check"
+              className={`inline-flex items-center gap-1 text-xs font-medium cursor-pointer ${
+                quizProgress?.isCorrect
+                  ? 'text-emerald-600'
+                  : 'text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              <HelpCircle className="w-5 h-5" />
+              <span className="hidden sm:inline">
+                {quizProgress?.isCorrect ? 'Passed' : 'Quiz'}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Classic Instagram Carousel Dots */}
-        <div className="flex items-center gap-1">
-          {Array.from({ length: totalSlides }).map((_, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => setSlideIndex(idx)}
-              aria-label={`Slide ${idx + 1}`}
-              className={`w-1.5 h-1.5 rounded-full transition-colors cursor-pointer ${
-                idx === slideIndex ? 'bg-blue-500' : 'bg-neutral-300'
-              }`}
-            />
-          ))}
-        </div>
+        {totalSlides > 1 && (
+          <div className="flex items-center gap-1">
+            {Array.from({ length: totalSlides }).map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setSlideIndex(idx)}
+                aria-label={`Slide ${idx + 1}`}
+                className={`w-1.5 h-1.5 rounded-full transition-colors cursor-pointer ${
+                  idx === slideIndex ? 'bg-blue-500' : 'bg-neutral-300'
+                }`}
+              />
+            ))}
+          </div>
+        )}
 
         <button
           type="button"
@@ -636,13 +657,22 @@ export function LessonCard({
 
       {/* Handle + Caption + Clean Unboxed Metadata */}
       <div className="mt-1 space-y-1 text-sm leading-snug">
-        <p className="text-neutral-900">
-          <span className="font-semibold mr-1.5">{lesson.authorHandle}</span>
-          <span className="font-medium">{lesson.title}</span> — {lesson.caption}
-        </p>
-        <p className="text-xs text-neutral-500">
-          {lesson.discipline} · {lesson.subtopic} · {lesson.durationMinutes} min lesson
-        </p>
+        {isPureMediaPost ? (
+          <p className="text-neutral-900 whitespace-pre-wrap">
+            <span className="font-semibold mr-1.5">{lesson.authorHandle}</span>
+            <span>{lesson.caption}</span>
+          </p>
+        ) : (
+          <>
+            <p className="text-neutral-900">
+              <span className="font-semibold mr-1.5">{lesson.authorHandle}</span>
+              <span className="font-medium">{lesson.title}</span> — {lesson.caption}
+            </p>
+            <p className="text-xs text-neutral-500">
+              {lesson.discipline} · {lesson.subtopic} · {lesson.durationMinutes} min lesson
+            </p>
+          </>
+        )}
       </div>
 
       {/* Comments Trigger & Drawer */}

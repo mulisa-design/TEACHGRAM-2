@@ -5,7 +5,7 @@ import {
   uploadBytesResumable,
   type UploadTask,
 } from 'firebase/storage';
-import { app } from '../firebase';
+import { app, auth } from '../firebase';
 import {
   BLUEPRINT_LIMITS,
   type MediaAspect,
@@ -103,23 +103,48 @@ export const MEDIA_ACCEPT_ATTR = [
   ...ALLOWED_VIDEO_TYPES,
 ].join(',');
 
+const EXT_TO_NORMALIZED_MIME: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+};
+
+export function resolveNormalizedMime(file: File): string | null {
+  const raw = (file.type || '').toLowerCase().trim();
+  if (raw === 'image/jpg' || raw === 'image/pjpeg') return 'image/jpeg';
+  if ((ALLOWED_IMAGE_TYPES as readonly string[]).includes(raw)) return raw;
+  if ((ALLOWED_VIDEO_TYPES as readonly string[]).includes(raw)) return raw;
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  return EXT_TO_NORMALIZED_MIME[ext] || null;
+}
+
 export function getMediaTypeFromFile(file: File): LessonMediaType | null {
-  if ((ALLOWED_IMAGE_TYPES as readonly string[]).includes(file.type)) {
-    return 'image';
-  }
-  if ((ALLOWED_VIDEO_TYPES as readonly string[]).includes(file.type)) {
-    return 'video';
-  }
+  const mime = resolveNormalizedMime(file);
+  if (!mime) return null;
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
   return null;
 }
 
 export function validateMediaFile(file: File): {
   ok: boolean;
   mediaType?: LessonMediaType;
+  mimeType?: string;
   error?: string;
 } {
-  const mediaType = getMediaTypeFromFile(file);
-  if (!mediaType) {
+  const mimeType = resolveNormalizedMime(file);
+  const mediaType = mimeType
+    ? mimeType.startsWith('image/')
+      ? 'image'
+      : 'video'
+    : null;
+  if (!mediaType || !mimeType) {
     return {
       ok: false,
       error:
@@ -137,7 +162,7 @@ export function validateMediaFile(file: File): {
       error: `${mediaType === 'image' ? 'Image' : 'Video'} is too large (max ${maxMb} MB).`,
     };
   }
-  return { ok: true, mediaType };
+  return { ok: true, mediaType, mimeType };
 }
 
 export function formatFileSize(bytes: number): string {
@@ -213,10 +238,26 @@ export interface StorageUploadError {
 }
 
 export function formatStorageError(error: unknown): StorageUploadError {
-  const errObj = (error || {}) as { code?: string; message?: string };
+  const errObj = (error || {}) as {
+    code?: string;
+    message?: string;
+    fromServer?: boolean;
+  };
   const code = typeof errObj.code === 'string' ? errObj.code : '';
   const msg =
     error instanceof Error ? error.message : String(error || 'Upload failed.');
+
+  if (code === 'storage/canceled') {
+    return { code, message: 'Upload canceled.' };
+  }
+
+  if (errObj.fromServer && msg) {
+    return {
+      code: code || 'storage/unknown',
+      storageNotReady: code === 'storage/bucket-not-found',
+      message: msg,
+    };
+  }
 
   if (
     code === 'storage/bucket-not-found' ||
@@ -241,10 +282,6 @@ export function formatStorageError(error: unknown): StorageUploadError {
     };
   }
 
-  if (code === 'storage/canceled') {
-    return { code, message: 'Upload canceled.' };
-  }
-
   if (code === 'storage/quota-exceeded') {
     return {
       code,
@@ -265,7 +302,7 @@ export function formatStorageError(error: unknown): StorageUploadError {
     code: code || 'storage/unknown',
     storageNotReady: msg.toLowerCase().includes('cors') || code === 'storage/unknown',
     message:
-      'Unable to upload directly to Firebase Storage right now. Make sure Storage is enabled in Firebase Console, or switch to "Paste Link" to add your image or video.',
+      'Unable to upload directly right now. Make sure you are signed in with a verified account, or switch to "Paste Link".',
   };
 }
 
@@ -283,27 +320,139 @@ export interface UploadLessonMediaResult {
   mediaType: LessonMediaType;
 }
 
-export function uploadMediaFile(
+let storageAvailabilityPromise: Promise<boolean> | null = null;
+
+async function isFirebaseStorageReady(): Promise<boolean> {
+  const bucket = app.options.storageBucket;
+  if (!bucket) return false;
+  if (!storageAvailabilityPromise) {
+    storageAvailabilityPromise = fetch(
+      `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o?maxResults=1`,
+      { method: 'GET' }
+    )
+      .then((resp) => resp.status !== 404)
+      .catch(() => false);
+  }
+  return storageAvailabilityPromise;
+}
+
+async function uploadViaServer(
   folder: 'lessons' | 'stories',
-  userId: string,
   file: File,
+  mediaType: LessonMediaType,
+  mimeType: string,
   onProgress?: (percent: number) => void,
   onTaskCreated?: (task: UploadTask) => void
 ): Promise<UploadLessonMediaResult> {
-  const validation = validateMediaFile(file);
-  if (!validation.ok || !validation.mediaType) {
-    return Promise.reject(new Error(validation.error || 'Invalid media file.'));
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    const err = new Error('Please sign in first to upload photos or videos.') as Error & {
+      code?: string;
+      fromServer?: boolean;
+    };
+    err.code = 'storage/unauthenticated';
+    err.fromServer = true;
+    throw err;
   }
 
-  const mediaType = validation.mediaType;
+  const idToken = await currentUser.getIdToken();
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload-media', true);
+    xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    xhr.setRequestHeader('Content-Type', mimeType);
+    xhr.setRequestHeader('X-Upload-Folder', folder);
+
+    const cancelHandle = {
+      cancel: () => {
+        xhr.abort();
+        return true;
+      },
+    } as unknown as UploadTask;
+    onTaskCreated?.(cancelHandle);
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        onProgress?.(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+      }
+    };
+
+    xhr.onabort = () => {
+      const err = new Error('Upload canceled.') as Error & { code?: string };
+      err.code = 'storage/canceled';
+      reject(err);
+    };
+
+    xhr.onerror = () => {
+      const err = new Error(
+        'Upload server could not be reached. Please enable Firebase Storage in Firebase Console or paste a media link.'
+      ) as Error & { code?: string; fromServer?: boolean };
+      err.code = 'storage/bucket-not-found';
+      err.fromServer = true;
+      reject(err);
+    };
+
+    xhr.onload = () => {
+      let payload: { url?: string; mediaType?: LessonMediaType; error?: string } =
+        {};
+      try {
+        payload = JSON.parse(xhr.responseText || '{}') as typeof payload;
+      } catch {
+        // Non-JSON response (e.g. static host returning HTML 404/405)
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300 && payload.url) {
+        onProgress?.(100);
+        const absoluteUrl = new URL(
+          payload.url,
+          window.location.origin
+        ).toString();
+        resolve({
+          url: absoluteUrl,
+          mediaType: payload.mediaType || mediaType,
+        });
+        return;
+      }
+
+      const err = new Error(
+        payload.error ||
+          'Direct file upload failed on this host. Enable Firebase Storage in Firebase Console or switch to "Paste Link".'
+      ) as Error & { code?: string; fromServer?: boolean };
+      err.fromServer = true;
+      if (xhr.status === 401 || xhr.status === 403) {
+        err.code = 'storage/unauthorized';
+      } else if (xhr.status === 404 || xhr.status === 405) {
+        err.code = 'storage/bucket-not-found';
+      } else {
+        err.code = 'storage/unknown';
+      }
+      reject(err);
+    };
+
+    xhr.send(file);
+  });
+}
+
+function uploadToFirebaseStorage(
+  folder: 'lessons' | 'stories',
+  userId: string,
+  file: File,
+  mediaType: LessonMediaType,
+  mimeType: string,
+  onProgress?: (percent: number) => void,
+  onTaskCreated?: (task: UploadTask) => void
+): Promise<UploadLessonMediaResult> {
   const storage = getStorage(app);
+  storage.maxUploadRetryTime = 12000;
+  storage.maxOperationRetryTime = 12000;
   const safeName = sanitizeFileName(file.name);
   const storagePath = `${folder}/${userId}/${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${safeName}`;
   const storageRef = ref(storage, storagePath);
 
   return new Promise((resolve, reject) => {
     const task = uploadBytesResumable(storageRef, file, {
-      contentType: file.type,
+      contentType: mimeType,
     });
     onTaskCreated?.(task);
 
@@ -328,6 +477,52 @@ export function uploadMediaFile(
       }
     );
   });
+}
+
+export async function uploadMediaFile(
+  folder: 'lessons' | 'stories',
+  userId: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+  onTaskCreated?: (task: UploadTask) => void
+): Promise<UploadLessonMediaResult> {
+  const validation = validateMediaFile(file);
+  if (!validation.ok || !validation.mediaType || !validation.mimeType) {
+    throw new Error(validation.error || 'Invalid media file.');
+  }
+
+  const { mediaType, mimeType } = validation;
+  const storageReady = await isFirebaseStorageReady();
+
+  if (storageReady) {
+    try {
+      return await uploadToFirebaseStorage(
+        folder,
+        userId,
+        file,
+        mediaType,
+        mimeType,
+        onProgress,
+        onTaskCreated
+      );
+    } catch (err) {
+      const errCode = ((err || {}) as { code?: string }).code || '';
+      if (errCode === 'storage/canceled') {
+        throw err;
+      }
+      // Fall back to server upload when Storage bucket is unavailable or blocks CORS/rules
+      storageAvailabilityPromise = Promise.resolve(false);
+    }
+  }
+
+  return uploadViaServer(
+    folder,
+    file,
+    mediaType,
+    mimeType,
+    onProgress,
+    onTaskCreated
+  );
 }
 
 export function uploadLessonMedia(

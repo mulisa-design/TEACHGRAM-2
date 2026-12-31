@@ -31,7 +31,10 @@ import {
   type TeachGramVisibility,
   type VerificationRequestItem,
 } from '../types/teachgram';
-import { formatAuthError } from '../services/teachgramDb';
+import {
+  formatAuthError,
+  type DatabaseResetSummary,
+} from '../services/teachgramDb';
 import { VerifiedBadge } from './VerifiedBadge';
 
 interface AdminPanelViewProps {
@@ -84,6 +87,9 @@ interface AdminPanelViewProps {
     handle: string;
   }) => Promise<void>;
   onRevokeVerifiedBadge: (uid: string) => Promise<void>;
+  onResetDatabase?: (
+    onProgress: (status: string) => void
+  ) => Promise<DatabaseResetSummary>;
 }
 
 type AdminTab =
@@ -152,6 +158,7 @@ export function AdminPanelView({
   onRejectVerification,
   onGrantVerifiedBadge,
   onRevokeVerifiedBadge,
+  onResetDatabase,
 }: AdminPanelViewProps) {
   const [subTab, setSubTab] = useState<AdminTab>('overview');
   const [searchQuery, setSearchQuery] = useState('');
@@ -181,6 +188,16 @@ export function AdminPanelView({
   const [adminEmail, setAdminEmail] = useState('');
   const [adminName, setAdminName] = useState('');
   const [granting, setGranting] = useState(false);
+
+  // Temporary Reset Database state
+  const [resetPanelOpen, setResetPanelOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resettingDb, setResettingDb] = useState(false);
+  const [resetStatus, setResetStatus] = useState('');
+  const [resetResult, setResetResult] = useState<DatabaseResetSummary | null>(
+    null
+  );
+  const [resetError, setResetError] = useState<string | null>(null);
 
   const communityLessons = useMemo(
     () => lessons.filter((l) => l.source === 'community'),
@@ -327,6 +344,34 @@ export function AdminPanelView({
       }
     } finally {
       setAuthLoading(false);
+    }
+  };
+
+  const handleConfirmResetDatabase = async () => {
+    if (
+      !isVerifiedAdmin ||
+      !onResetDatabase ||
+      resettingDb ||
+      resetConfirmText.trim() !== 'RESET'
+    ) {
+      return;
+    }
+    setResettingDb(true);
+    setResetError(null);
+    setResetResult(null);
+    setResetStatus('Starting database reset...');
+    try {
+      const summary = await onResetDatabase((msg) => setResetStatus(msg));
+      setResetResult(summary);
+      setResetConfirmText('');
+      setResetPanelOpen(false);
+    } catch (err) {
+      setResetError(
+        err instanceof Error ? err.message : 'Unable to reset database.'
+      );
+    } finally {
+      setResettingDb(false);
+      setResetStatus('');
     }
   };
 
@@ -726,6 +771,132 @@ export function AdminPanelView({
               </table>
             </div>
           </div>
+
+          {isVerifiedAdmin && onResetDatabase && (
+            <div className="border border-rose-200 rounded-xl p-5 bg-rose-50/50 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-rose-800">
+                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <h2 className="font-display text-sm font-semibold">
+                      Temporary: Reset Database
+                    </h2>
+                  </div>
+                  <p className="text-xs text-rose-900/80 leading-relaxed">
+                    Permanently deletes all documents in{' '}
+                    <span className="font-mono font-semibold">posts</span> (
+                    <span className="font-mono">lessons</span>, likes, comments,{' '}
+                    <span className="font-mono">stories</span>,{' '}
+                    <span className="font-mono">posts</span>, lesson mirrors),{' '}
+                    <span className="font-mono font-semibold">chats</span> (
+                    <span className="font-mono">conversations</span>, messages,{' '}
+                    <span className="font-mono">chats</span>, chat mirrors), and{' '}
+                    <span className="font-mono font-semibold">users</span> (
+                    <span className="font-mono">users</span> &amp; subcollections,{' '}
+                    <span className="font-mono">educators</span>,{' '}
+                    <span className="font-mono">friendRequests</span>,{' '}
+                    <span className="font-mono">verificationRequests</span>,{' '}
+                    <span className="font-mono">verifiedUsers</span>, profile
+                    mirrors). Keeps <span className="font-mono">/admins</span> and
+                    Firebase Auth logins intact.
+                  </p>
+                </div>
+
+                {!resetPanelOpen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetPanelOpen(true);
+                      setResetError(null);
+                      setResetConfirmText('');
+                    }}
+                    disabled={resettingDb}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Reset Database</span>
+                  </button>
+                )}
+              </div>
+
+              {resetPanelOpen && (
+                <div className="p-4 bg-white border border-rose-200 rounded-lg space-y-3">
+                  <p className="text-xs text-neutral-800">
+                    This action cannot be undone. Type{' '}
+                    <span className="font-mono font-bold text-rose-700">RESET</span>{' '}
+                    below to confirm deleting all posts, chats, and users.
+                  </p>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <input
+                      type="text"
+                      value={resetConfirmText}
+                      onChange={(e) => setResetConfirmText(e.target.value)}
+                      placeholder="Type RESET"
+                      disabled={resettingDb}
+                      className="flex-1 px-3 py-2 text-xs font-mono border border-rose-300 rounded-lg focus:outline-none focus:border-rose-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleConfirmResetDatabase}
+                      disabled={resettingDb || resetConfirmText.trim() !== 'RESET'}
+                      className="px-4 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                    >
+                      {resettingDb
+                        ? resetStatus || 'Resetting...'
+                        : 'Delete All Posts, Chats & Users'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resettingDb}
+                      onClick={() => {
+                        setResetPanelOpen(false);
+                        setResetConfirmText('');
+                      }}
+                      className="px-3 py-2 text-xs font-medium text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-lg disabled:opacity-40 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {resetError && (
+                <div className="px-3 py-2 text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg">
+                  {resetError}
+                </div>
+              )}
+
+              {resetResult && (
+                <div className="p-3.5 bg-white border border-emerald-200 rounded-lg space-y-2 text-xs">
+                  <div className="font-semibold text-emerald-800">
+                    Reset finished · {resetResult.totalDeleted} records deleted
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-neutral-600">
+                    {Object.entries(resetResult.counts)
+                      .filter(([, n]) => n > 0)
+                      .map(([k, n]) => (
+                        <span key={k}>
+                          {k}: {n}
+                        </span>
+                      ))}
+                  </div>
+                  {resetResult.errors.length > 0 && (
+                    <div className="pt-2 border-t border-neutral-100 text-[11px] text-amber-800 space-y-0.5">
+                      <div className="font-semibold">Some paths reported issues:</div>
+                      {resetResult.errors.slice(0, 8).map((errText, idx) => (
+                        <div key={idx} className="font-mono break-all">
+                          {errText}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-[11px] text-neutral-500">
+                    Remember to ask me to remove this temporary button once you are done resetting.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

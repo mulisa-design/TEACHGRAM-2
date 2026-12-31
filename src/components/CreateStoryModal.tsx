@@ -338,6 +338,9 @@ export function CreateStoryModal({
                         : 'Upload story photo or video (9:16 looks best)'}
                     </span>
                   </label>
+                  <p className="text-[11px] text-neutral-500">
+                    JPG/PNG/WebP/GIF ≤25 MB · MP4/WebM/MOV ≤200 MB
+                  </p>
                   {uploading && uploadProgress !== null && (
                     <div className="space-y-1">
                       <div className="flex justify-between text-[11px] text-neutral-600 tabular-nums">

@@ -76,6 +76,7 @@ import {
   rejectVerificationRequest,
   removeFriendConnection,
   resendVerificationEmail,
+  resetDatabaseCollections,
   revokeAdminAccess,
   saveUserQuizProgress,
   saveUserStudyNote,
@@ -1148,6 +1149,31 @@ export default function App() {
     showNotice('Public data refreshed from Firestore.');
   };
 
+  const handleResetDatabase = async (onProgress: (status: string) => void) => {
+    if (!isVerifiedAdmin) {
+      throw new Error('Verified administrator session required.');
+    }
+    const summary = await resetDatabaseCollections(onProgress);
+    setCommunityLessons([]);
+    setCommunityEducators([]);
+    setDbRecords([]);
+    setCommunityStories([]);
+    setConversations([]);
+    setFriendRequests([]);
+    setFriends([]);
+    setVerifiedUserIds(new Set());
+    setAdminVerificationRequests([]);
+    setBookmarkedIds(new Set());
+    setFollowingIds(new Set());
+    setLikedIds(new Set());
+    setQuizProgressMap({});
+    setStudyNotesMap({});
+    showNotice(
+      `Database reset complete (${summary.totalDeleted} documents deleted).`
+    );
+    return summary;
+  };
+
   const handleAdminUpdateDbRecord = async (
     recordId: string,
     patch: Partial<
@@ -2068,6 +2094,7 @@ export default function App() {
                 onRejectVerification={handleRejectVerification}
                 onGrantVerifiedBadge={handleGrantVerifiedBadge}
                 onRevokeVerifiedBadge={handleRevokeVerifiedBadge}
+                onResetDatabase={handleResetDatabase}
               />
             )}
           </div>

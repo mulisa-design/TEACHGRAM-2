@@ -2617,5 +2617,166 @@ export async function adminRevokeVerifiedBadge(uid: string): Promise<void> {
   }
 }
 
+export interface DatabaseResetSummary {
+  totalDeleted: number;
+  counts: Record<string, number>;
+  errors: string[];
+}
+
+async function deleteDocsInQueryBatches(
+  collectionPath: [string, ...string[]],
+  whereField?: string,
+  whereValue?: string,
+  batchSize = 250
+): Promise<{ deleted: number; error?: string }> {
+  let deleted = 0;
+  const maxRounds = 60;
+  try {
+    for (let round = 0; round < maxRounds; round += 1) {
+      const colRef = collection(db, ...collectionPath);
+      const q =
+        whereField && whereValue !== undefined
+          ? query(colRef, where(whereField, '==', whereValue), limit(batchSize))
+          : query(colRef, limit(batchSize));
+      const snap = await getDocs(q);
+      if (snap.empty) break;
+
+      const batch = writeBatch(db);
+      snap.docs.forEach((docSnap) => {
+        batch.delete(docSnap.ref);
+      });
+      await batch.commit();
+      deleted += snap.size;
+
+      if (snap.size < batchSize) break;
+    }
+    return { deleted };
+  } catch (error) {
+    const label = collectionPath.join('/');
+    const msg =
+      error instanceof Error ? error.message : 'Permission denied or network error';
+    return { deleted, error: `${label}: ${msg}` };
+  }
+}
+
+async function listAllDocIds(
+  collectionPath: [string, ...string[]]
+): Promise<{ ids: string[]; error?: string }> {
+  try {
+    const snap = await getDocs(query(collection(db, ...collectionPath), limit(500)));
+    return { ids: snap.docs.map((d) => d.id) };
+  } catch (error) {
+    const label = collectionPath.join('/');
+    const msg =
+      error instanceof Error ? error.message : 'Permission denied or network error';
+    return { ids: [], error: `${label}: ${msg}` };
+  }
+}
+
+export async function resetDatabaseCollections(
+  onProgress?: (status: string) => void
+): Promise<DatabaseResetSummary> {
+  const counts: Record<string, number> = {};
+  const errors: string[] = [];
+  const record = (key: string, deleted: number, error?: string) => {
+    counts[key] = (counts[key] || 0) + deleted;
+    if (error) errors.push(error);
+  };
+
+  // Gather all known user IDs before deleting parent user/educator documents
+  onProgress?.('Scanning user, post, and chat collections...');
+  const knownUserIds = new Set<string>();
+  for (const col of ['educators', 'users', 'verificationRequests', 'verifiedUsers'] as const) {
+    const res = await listAllDocIds([col]);
+    res.ids.forEach((id) => knownUserIds.add(id));
+    if (res.error) errors.push(res.error);
+  }
+
+  // 1) POSTS: lessons (+ likes/comments), stories, literal 'posts', TEACHGRAM-DB lesson_post mirrors
+  onProgress?.('Deleting posts, lesson likes, and comments...');
+  const lessonIdsRes = await listAllDocIds(['lessons']);
+  if (lessonIdsRes.error) errors.push(lessonIdsRes.error);
+  for (const lessonId of lessonIdsRes.ids) {
+    const likesRes = await deleteDocsInQueryBatches(['lessons', lessonId, 'likes']);
+    record('lessonLikes', likesRes.deleted, likesRes.error);
+    const commentsRes = await deleteDocsInQueryBatches(['lessons', lessonId, 'comments']);
+    record('lessonComments', commentsRes.deleted, commentsRes.error);
+  }
+  const lessonsRes = await deleteDocsInQueryBatches(['lessons']);
+  record('lessons', lessonsRes.deleted, lessonsRes.error);
+
+  const storiesRes = await deleteDocsInQueryBatches(['stories']);
+  record('stories', storiesRes.deleted, storiesRes.error);
+
+  const postsRes = await deleteDocsInQueryBatches(['posts']);
+  record('posts', postsRes.deleted, postsRes.error);
+
+  const dbPostsRes = await deleteDocsInQueryBatches(['TEACHGRAM-DB'], 'recordType', 'lesson_post');
+  record('TEACHGRAM-DB (lesson_post)', dbPostsRes.deleted, dbPostsRes.error);
+
+  // 2) CHATS: conversations (+ messages), literal 'chats', TEACHGRAM-DB channel_message mirrors
+  onProgress?.('Deleting chats and direct messages...');
+  const convIdsRes = await listAllDocIds(['conversations']);
+  if (convIdsRes.error) errors.push(convIdsRes.error);
+  for (const convId of convIdsRes.ids) {
+    const msgsRes = await deleteDocsInQueryBatches(['conversations', convId, 'messages']);
+    record('messages', msgsRes.deleted, msgsRes.error);
+  }
+  const convsRes = await deleteDocsInQueryBatches(['conversations']);
+  record('conversations', convsRes.deleted, convsRes.error);
+
+  const chatsRes = await deleteDocsInQueryBatches(['chats']);
+  record('chats', chatsRes.deleted, chatsRes.error);
+
+  const dbChatsRes = await deleteDocsInQueryBatches(['TEACHGRAM-DB'], 'recordType', 'channel_message');
+  record('TEACHGRAM-DB (channel_message)', dbChatsRes.deleted, dbChatsRes.error);
+
+  // 3) USERS: user subcollections, private/info, literal 'users', educators, friendRequests, verifications, profiles
+  onProgress?.('Deleting user profiles and subcollections...');
+  for (const uid of knownUserIds) {
+    for (const sub of [
+      'bookmarks',
+      'following',
+      'friends',
+      'quizProgress',
+      'studyNotes',
+    ] as const) {
+      const subRes = await deleteDocsInQueryBatches(['users', uid, sub]);
+      record(`users/${sub}`, subRes.deleted, subRes.error);
+    }
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'private', 'info'));
+      counts['users/private'] = (counts['users/private'] || 0) + 1;
+    } catch (error) {
+      const msg =
+        error instanceof Error ? error.message : 'Unable to delete private info';
+      errors.push(`users/${uid}/private/info: ${msg}`);
+    }
+  }
+
+  const usersRootRes = await deleteDocsInQueryBatches(['users']);
+  record('users', usersRootRes.deleted, usersRootRes.error);
+
+  const educatorsRes = await deleteDocsInQueryBatches(['educators']);
+  record('educators', educatorsRes.deleted, educatorsRes.error);
+
+  const friendReqRes = await deleteDocsInQueryBatches(['friendRequests']);
+  record('friendRequests', friendReqRes.deleted, friendReqRes.error);
+
+  const verifReqRes = await deleteDocsInQueryBatches(['verificationRequests']);
+  record('verificationRequests', verifReqRes.deleted, verifReqRes.error);
+
+  const verifiedRes = await deleteDocsInQueryBatches(['verifiedUsers']);
+  record('verifiedUsers', verifiedRes.deleted, verifiedRes.error);
+
+  const dbProfilesRes = await deleteDocsInQueryBatches(['TEACHGRAM-DB'], 'recordType', 'profile');
+  record('TEACHGRAM-DB (profile)', dbProfilesRes.deleted, dbProfilesRes.error);
+
+  const totalDeleted = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  onProgress?.('Reset complete.');
+  return { totalDeleted, counts, errors };
+}
+
+
 
 

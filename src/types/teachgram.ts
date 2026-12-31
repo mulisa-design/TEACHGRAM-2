@@ -79,10 +79,10 @@ export const BLUEPRINT_LIMITS = {
   bioMax: 280,
   initialsMax: 4,
   institutionMax: 100,
-  titleMin: 3,
+  titleMin: 1,
   titleMax: 120,
   dbTitleMax: 140,
-  captionMin: 10,
+  captionMin: 1,
   captionMax: 1200,
   subtopicMin: 2,
   subtopicMax: 60,
@@ -110,8 +110,8 @@ export const BLUEPRINT_LIMITS = {
   mediaUrlMax: 1200,
   mediaAltMax: 160,
   maxCarouselMedia: 6,
-  imageUploadMaxBytes: 10 * 1024 * 1024,
-  videoUploadMaxBytes: 50 * 1024 * 1024,
+  imageUploadMaxBytes: 25 * 1024 * 1024,
+  videoUploadMaxBytes: 200 * 1024 * 1024,
 } as const;
 
 export type MediaAspect = 'square' | 'portrait' | 'landscape';

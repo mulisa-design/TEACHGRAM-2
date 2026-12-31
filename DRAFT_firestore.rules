@@ -266,8 +266,8 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
         && data.authorHandle is string && data.authorHandle.size() >= 2 && data.authorHandle.size() <= 40 && data.authorHandle.matches('^[a-z0-9_]+$')
         && data.authorDiscipline is string && data.authorDiscipline.size() >= 2 && data.authorDiscipline.size() <= 40
-        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
-        && data.caption is string && data.caption.size() >= 10 && data.caption.size() <= 1200
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 1200
         && isAllowedDiscipline(data.discipline)
         && data.subtopic is string && data.subtopic.size() >= 2 && data.subtopic.size() <= 60
         && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 30
@@ -814,7 +814,7 @@ service cloud.firestore {
         'Architecture',
         'Literature',
         'Computer Science'
-      ];
+      ] || isAdmin();
       allow create: if isVerified()
         && isValidId(educatorId)
         && isOwner(educatorId)
@@ -861,7 +861,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(educatorId);
     }
 
     // Private User PII (Owner-only)
@@ -882,39 +882,39 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'phone', 'updatedAt']);
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(userId);
     }
 
     // User Bookmarks
     match /users/{userId}/bookmarks/{lessonId} {
       allow get: if isValidId(userId) && isValidId(lessonId) && isOwner(userId);
-      allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow list: if isValidId(userId) && ((isOwner(userId) && existing().userId == request.auth.uid) || isAdmin());
       allow create: if isVerified()
         && isValidId(userId)
         && isValidId(lessonId)
         && isOwner(userId)
         && isValidBookmark(incoming(), userId, lessonId);
       allow update: if false;
-      allow delete: if isVerified() && isValidId(userId) && isValidId(lessonId) && isOwner(userId);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(lessonId) && (isOwner(userId) || isAdmin());
     }
 
     // User Following
     match /users/{userId}/following/{educatorId} {
       allow get: if isValidId(userId) && isValidId(educatorId) && isOwner(userId);
-      allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow list: if isValidId(userId) && ((isOwner(userId) && existing().userId == request.auth.uid) || isAdmin());
       allow create: if isVerified()
         && isValidId(userId)
         && isValidId(educatorId)
         && isOwner(userId)
         && isValidFollow(incoming(), userId, educatorId);
       allow update: if false;
-      allow delete: if isVerified() && isValidId(userId) && isValidId(educatorId) && isOwner(userId);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(educatorId) && (isOwner(userId) || isAdmin());
     }
 
     // User Quiz Progress
     match /users/{userId}/quizProgress/{lessonId} {
       allow get: if isValidId(userId) && isValidId(lessonId) && isOwner(userId);
-      allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow list: if isValidId(userId) && ((isOwner(userId) && existing().userId == request.auth.uid) || isAdmin());
       allow create: if isVerified()
         && isValidId(userId)
         && isValidId(lessonId)
@@ -928,13 +928,13 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().lessonId == existing().lessonId
         && incoming().diff(existing()).affectedKeys().hasOnly(['selectedOptionIndex', 'isCorrect', 'answeredAt']);
-      allow delete: if isVerified() && isValidId(userId) && isValidId(lessonId) && isOwner(userId);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(lessonId) && (isOwner(userId) || isAdmin());
     }
 
     // User Study Notes
     match /users/{userId}/studyNotes/{lessonId} {
       allow get: if isValidId(userId) && isValidId(lessonId) && isOwner(userId);
-      allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow list: if isValidId(userId) && ((isOwner(userId) && existing().userId == request.auth.uid) || isAdmin());
       allow create: if isVerified()
         && isValidId(userId)
         && isValidId(lessonId)
@@ -948,7 +948,7 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().lessonId == existing().lessonId
         && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'updatedAt']);
-      allow delete: if isVerified() && isValidId(userId) && isValidId(lessonId) && isOwner(userId);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(lessonId) && (isOwner(userId) || isAdmin());
     }
 
     // Lessons Collection
@@ -1056,7 +1056,7 @@ service cloud.firestore {
       // Subcollection: Likes
       match /likes/{userId} {
         allow get: if isValidId(lessonId) && isValidId(userId) && isSignedIn();
-        allow list: if isValidId(lessonId) && isSignedIn() && existing().userId == request.auth.uid;
+        allow list: if isValidId(lessonId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
         allow create: if isVerified()
           && isValidId(lessonId)
           && isValidId(userId)
@@ -1067,7 +1067,7 @@ service cloud.firestore {
         allow delete: if isVerified()
           && isValidId(lessonId)
           && isValidId(userId)
-          && isOwner(userId);
+          && (isOwner(userId) || isAdmin());
       }
 
       // Subcollection: Comments
@@ -1096,7 +1096,7 @@ service cloud.firestore {
     // User Mutual Friends
     match /users/{userId}/friends/{friendId} {
       allow get: if isValidId(userId) && isValidId(friendId) && isOwner(userId);
-      allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow list: if isValidId(userId) && ((isOwner(userId) && existing().userId == request.auth.uid) || isAdmin());
       allow create: if isVerified()
         && isValidId(userId)
         && isValidId(friendId)
@@ -1225,12 +1225,14 @@ service cloud.firestore {
           && (
             get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantA == request.auth.uid
             || get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantB == request.auth.uid
+            || isAdmin()
           );
         allow list: if isValidId(conversationId)
           && isSignedIn()
           && (
             get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantA == request.auth.uid
             || get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantB == request.auth.uid
+            || isAdmin()
           );
         allow create: if isVerified()
           && isValidId(conversationId)
@@ -1339,6 +1341,22 @@ service cloud.firestore {
         && incoming().verifiedBy == request.auth.uid
         && incoming().verifiedAt == request.time;
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Temporary Admin-Only Cleanup Rules for literal root collections ('posts', 'chats', 'users')
+    match /posts/{docId} {
+      allow list, delete: if isAdmin();
+      allow get, create, update: if false;
+    }
+
+    match /chats/{docId} {
+      allow list, delete: if isAdmin();
+      allow get, create, update: if false;
+    }
+
+    match /users/{userId} {
+      allow list, delete: if isAdmin();
+      allow get, create, update: if false;
     }
   }
 }

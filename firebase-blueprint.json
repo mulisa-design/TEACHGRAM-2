@@ -262,12 +262,12 @@
         },
         "title": {
           "type": "string",
-          "minLength": 3,
+          "minLength": 1,
           "maxLength": 120
         },
         "caption": {
           "type": "string",
-          "minLength": 10,
+          "minLength": 1,
           "maxLength": 1200
         },
         "discipline": {

@@ -106,6 +106,7 @@ export function CreateLessonModal({
   const [quizOptions, setQuizOptions] = useState(['', '', '']);
   const [quizCorrectIndex, setQuizCorrectIndex] = useState(0);
   const [quizExplanation, setQuizExplanation] = useState('');
+  const [includeLessonDeck, setIncludeLessonDeck] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -138,6 +139,7 @@ export function CreateLessonModal({
     null;
   const anyUploading = mediaEntries.some((m) => m.uploading);
   const readyEntries = mediaEntries.filter((m) => m.remoteUrl);
+  const isMediaOnlyMode = readyEntries.length > 0 && !includeLessonDeck;
   const filterClass = getFilterClassName(mediaFilter);
   const aspectClass = getAspectClassName(mediaAspect);
 
@@ -172,6 +174,7 @@ export function CreateLessonModal({
     setQuizOptions(['', '', '']);
     setQuizCorrectIndex(0);
     setQuizExplanation('');
+    setIncludeLessonDeck(false);
     setErrorMsg('');
   };
 
@@ -379,8 +382,76 @@ export function CreateLessonModal({
       setErrorMsg('Please wait for your photos or videos to finish uploading.');
       return;
     }
+
+    if (isMediaOnlyMode) {
+      const hasVideo = readyEntries.some((m) => m.type === 'video');
+      const fallbackLabel =
+        readyEntries.length > 1
+          ? 'Shared post'
+          : hasVideo
+          ? 'Shared video'
+          : 'Shared photo';
+      const trimmedCaption = caption.trim();
+      const safeCaption = (trimmedCaption || fallbackLabel).slice(
+        0,
+        BLUEPRINT_LIMITS.captionMax
+      );
+      const safeTitle = (trimmedCaption || fallbackLabel).slice(0, 60);
+      const safeSubtopic =
+        readyEntries.length > 1
+          ? 'Gallery'
+          : readyEntries[0].type === 'video'
+          ? 'Video Post'
+          : 'Photo Post';
+
+      const finalMediaItems: LessonMediaItem[] = readyEntries.map((m) => ({
+        url: m.remoteUrl,
+        type: m.type,
+        alt: m.alt.trim() || safeTitle,
+        filter: mediaFilter,
+      }));
+
+      setSubmitting(true);
+      try {
+        await onPublish({
+          title: safeTitle,
+          caption: safeCaption,
+          discipline,
+          subtopic: safeSubtopic,
+          durationMinutes: 1,
+          visualTheme: 'slate',
+          mediaUrl: finalMediaItems[0]?.url,
+          mediaType: finalMediaItems[0]?.type,
+          mediaAlt: finalMediaItems[0]?.alt,
+          mediaAspect,
+          mediaFilter,
+          mediaItems: finalMediaItems,
+          slides: [
+            {
+              heading: 'Caption',
+              body: safeCaption.slice(0, BLUEPRINT_LIMITS.slideBodyMax),
+              formula: '',
+            },
+          ],
+          quizQuestion: 'Quick check for this post',
+          quizOptions: ['Got it', 'Review later'],
+          quizCorrectIndex: 0,
+          quizExplanation: 'Thanks for checking out this post!',
+        });
+        resetComposer();
+        onClose();
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Unable to share post right now.'
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (title.trim().length < BLUEPRINT_LIMITS.titleMin) {
-      setErrorMsg('Please enter a post title (at least 3 characters).');
+      setErrorMsg('Please enter a post title.');
       return;
     }
     if (subtopic.trim().length < BLUEPRINT_LIMITS.subtopicMin) {
@@ -388,7 +459,7 @@ export function CreateLessonModal({
       return;
     }
     if (caption.trim().length < BLUEPRINT_LIMITS.captionMin) {
-      setErrorMsg('Please enter a brief caption (at least 10 characters).');
+      setErrorMsg('Please enter a brief caption.');
       return;
     }
     const validSlides = slides.filter((s) => s.heading.trim() && s.body.trim());
@@ -488,12 +559,16 @@ export function CreateLessonModal({
                 ? 'Create new post'
                 : step === 'media'
                 ? 'Create new post'
+                : isMediaOnlyMode
+                ? 'New post'
                 : 'Add caption & lesson deck'}
             </h2>
             {isSignedIn && (
               <p className="text-[11px] text-neutral-500">
                 {step === 'media'
                   ? `Step 1 of 2 · Photos & videos (${mediaEntries.length}/${BLUEPRINT_LIMITS.maxCarouselMedia})`
+                  : isMediaOnlyMode
+                  ? 'Add a caption and share'
                   : 'Step 2 of 2 · Caption, slides & Quick Check'}
               </p>
             )}
@@ -661,7 +736,7 @@ export function CreateLessonModal({
                     </p>
                     <p className="text-xs text-neutral-500">
                       Select up to {BLUEPRINT_LIMITS.maxCarouselMedia} items for an
-                      Instagram-style carousel (JPG/PNG/WebP/GIF ≤10 MB, MP4/WebM/MOV ≤50 MB)
+                      Instagram-style carousel (JPG/PNG/WebP/GIF ≤25 MB, MP4/WebM/MOV ≤200 MB)
                     </p>
                   </div>
                   <span className="px-4 py-2 text-xs font-semibold bg-blue-500 text-white rounded-lg hover:bg-blue-600">
@@ -1068,6 +1143,50 @@ export function CreateLessonModal({
               </div>
             )}
 
+            {isMediaOnlyMode ? (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-900 mb-1.5">
+                    Caption{' '}
+                    <span className="font-normal text-neutral-500">(optional)</span>
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={caption}
+                    onChange={(e) => setCaption(e.target.value)}
+                    maxLength={BLUEPRINT_LIMITS.captionMax}
+                    placeholder="Write a caption..."
+                    autoFocus
+                    className="w-full px-3.5 py-2.5 text-sm border border-neutral-200 rounded-xl focus:outline-none focus:border-blue-500 resize-none"
+                  />
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-neutral-400">
+                    <button
+                      type="button"
+                      onClick={() => setIncludeLessonDeck(true)}
+                      className="text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
+                    >
+                      + Add study lesson deck &amp; quiz (optional)
+                    </button>
+                    <span className="tabular-nums">
+                      {caption.length}/{BLUEPRINT_LIMITS.captionMax}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+            {readyEntries.length > 0 && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setIncludeLessonDeck(false)}
+                  className="text-xs font-medium text-neutral-500 hover:text-neutral-900 cursor-pointer"
+                >
+                  Hide lesson deck (post media only)
+                </button>
+              </div>
+            )}
+
             {/* Metadata Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
@@ -1291,6 +1410,8 @@ export function CreateLessonModal({
                 className="w-full px-3 py-2 text-xs border border-neutral-200 rounded-lg focus:outline-none focus:border-blue-500"
               />
             </div>
+              </>
+            )}
 
             <div className="pt-4 border-t border-neutral-200 flex items-center justify-between gap-3">
               <button
@@ -1306,7 +1427,11 @@ export function CreateLessonModal({
                 disabled={submitting || anyUploading}
                 className="px-5 py-2 text-xs font-semibold bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-50 cursor-pointer"
               >
-                {submitting ? 'Sharing...' : 'Share Post'}
+                {submitting
+                  ? 'Sharing...'
+                  : isMediaOnlyMode
+                  ? 'Share'
+                  : 'Share Post'}
               </button>
             </div>
           </form>
