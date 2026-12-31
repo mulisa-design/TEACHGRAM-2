@@ -9,7 +9,12 @@ import {
   type User,
   type UserCredential,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const hasCustomEnvConfig = Boolean(
@@ -41,9 +46,23 @@ const activeDatabaseId = hasCustomEnvConfig
   ? import.meta.env.VITE_FIREBASE_DATABASE_ID || ''
   : firebaseConfig.firestoreDatabaseId;
 
-export const db = activeDatabaseId
-  ? getFirestore(app, activeDatabaseId)
-  : getFirestore(app);
+function createFirestoreInstance() {
+  try {
+    return activeDatabaseId
+      ? initializeFirestore(
+          app,
+          { experimentalAutoDetectLongPolling: true },
+          activeDatabaseId
+        )
+      : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+  } catch {
+    return activeDatabaseId
+      ? getFirestore(app, activeDatabaseId)
+      : getFirestore(app);
+  }
+}
+
+export const db = createFirestoreInstance();
 
 export const auth = getAuth(app);
 

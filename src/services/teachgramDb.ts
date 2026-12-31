@@ -889,7 +889,7 @@ export async function fetchCommunityEducators(): Promise<EducatorItem[]> {
     const q = query(
       collection(db, 'educators'),
       where('discipline', 'in', DISCIPLINES),
-      limit(30)
+      limit(100)
     );
     const snap = await getDocs(q);
     return snap.docs.map((docSnap) => {
@@ -1918,7 +1918,8 @@ export function subscribeConversations(
 
 export function subscribeConversationMessages(
   conversationId: string,
-  onUpdate: (messages: DirectMessageItem[]) => void
+  onUpdate: (messages: DirectMessageItem[]) => void,
+  onError?: (error: Error) => void
 ): Unsubscribe {
   const path = `conversations/${conversationId}/messages`;
   const q = query(
@@ -1957,6 +1958,10 @@ export function subscribeConversationMessages(
       onUpdate(items);
     },
     (error) => {
+      if (onError) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
@@ -2014,7 +2019,10 @@ export async function sendDirectMessage(
         initials: clampText(myProfile.avatarInitials || 'TG', 4),
       };
 
-  const cleanBody = clampText(input.body || 'Hello!', BLUEPRINT_LIMITS.dmMessageMax);
+  const cleanBody = clampText(
+    (input.body || '').trim() || 'Hello!',
+    BLUEPRINT_LIMITS.dmMessageMax
+  );
   const preview = clampText(
     input.messageType === 'lesson_share'
       ? `Shared lesson: ${input.attachmentTitle || cleanBody}`

@@ -1395,6 +1395,19 @@ export default function App() {
     setActiveTab('messages');
   };
 
+  const handleRefreshUsers = useCallback(async () => {
+    try {
+      const [educatorsData, verifiedIdsData] = await Promise.all([
+        fetchCommunityEducators(),
+        fetchVerifiedUserIds(),
+      ]);
+      setCommunityEducators(educatorsData);
+      setVerifiedUserIds(verifiedIdsData);
+    } catch (err) {
+      console.error('Failed refreshing registered users:', err);
+    }
+  }, []);
+
   const handlePublishStory = async (draft: ConceptStoryDraft) => {
     if (!user || !userProfile) return;
     const created = await publishConceptStory(user, userProfile, draft);
@@ -1958,6 +1971,7 @@ export default function App() {
                 onMarkConversationRead={handleMarkConversationRead}
                 onSendMessage={handleSendMessage}
                 onAnswerQuizChallenge={handleAnswerQuizChallenge}
+                onRefreshUsers={handleRefreshUsers}
                 onOpenLesson={(lesson) => setDetailLessonId(lesson.id)}
                 onOpenProfile={setProfileModalUid}
                 onRequestSignIn={() => openAuthModal('signin')}
