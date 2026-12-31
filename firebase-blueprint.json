@@ -311,6 +311,18 @@
           "type": "string",
           "maxLength": 160
         },
+        "mediaAspect": {
+          "type": "string",
+          "enum": ["square", "portrait", "landscape"]
+        },
+        "mediaFilter": {
+          "type": "string",
+          "enum": ["normal", "clarendon", "gingham", "moon", "lark", "warm"]
+        },
+        "mediaItems": {
+          "type": "array",
+          "description": "Up to 6 carousel photos or videos in an Instagram-style post."
+        },
         "slides": {
           "type": "array",
           "description": "Up to 5 structured lesson slides."
@@ -976,6 +988,19 @@
         "visibility": {
           "type": "string",
           "enum": ["public"]
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "Optional HTTPS URL for uploaded story image or video media."
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "mediaAlt": {
+          "type": "string",
+          "maxLength": 160
         },
         "createdAt": {
           "type": "string",

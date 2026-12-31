@@ -249,6 +249,9 @@ service cloud.firestore {
           'mediaUrl',
           'mediaType',
           'mediaAlt',
+          'mediaAspect',
+          'mediaFilter',
+          'mediaItems',
           'slides',
           'quizQuestion',
           'quizOptions',
@@ -273,6 +276,19 @@ service cloud.firestore {
         && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 1200 && (data.mediaUrl.size() == 0 || data.mediaUrl.matches('^https?://.*'))))
         && (!('mediaType' in data) || (data.mediaType in ['image', 'video']))
         && (!('mediaAlt' in data) || (data.mediaAlt is string && data.mediaAlt.size() <= 160))
+        && (!('mediaAspect' in data) || (data.mediaAspect in ['square', 'portrait', 'landscape']))
+        && (!('mediaFilter' in data) || (data.mediaFilter in ['normal', 'clarendon', 'gingham', 'moon', 'lark', 'warm']))
+        && (!('mediaItems' in data) || (
+          data.mediaItems is list
+          && data.mediaItems.size() >= 1
+          && data.mediaItems.size() <= 6
+          && isValidMediaItem(data.mediaItems[0])
+          && (data.mediaItems.size() < 2 || isValidMediaItem(data.mediaItems[1]))
+          && (data.mediaItems.size() < 3 || isValidMediaItem(data.mediaItems[2]))
+          && (data.mediaItems.size() < 4 || isValidMediaItem(data.mediaItems[3]))
+          && (data.mediaItems.size() < 5 || isValidMediaItem(data.mediaItems[4]))
+          && (data.mediaItems.size() < 6 || isValidMediaItem(data.mediaItems[5]))
+        ))
         && data.slides is list && data.slides.size() >= 1 && data.slides.size() <= 5
         && data.slides[0] is map
         && data.slides[0].keys().hasAll(['heading', 'body', 'formula'])
@@ -289,6 +305,16 @@ service cloud.firestore {
         && data.commentsCount is int && data.commentsCount >= 0
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaItem(item) {
+      return item is map
+        && item.keys().hasAll(['url', 'type'])
+        && item.keys().hasOnly(['url', 'type', 'alt', 'filter'])
+        && item.url is string && item.url.size() >= 8 && item.url.size() <= 1200 && item.url.matches('^https?://.*')
+        && item.type in ['image', 'video']
+        && (!('alt' in item) || (item.alt is string && item.alt.size() <= 160))
+        && (!('filter' in item) || (item.filter in ['normal', 'clarendon', 'gingham', 'moon', 'lark', 'warm']));
     }
 
     function isValidLike(data, lessonId, userId) {
@@ -570,6 +596,9 @@ service cloud.firestore {
           'headline',
           'detail',
           'formula',
+          'mediaUrl',
+          'mediaType',
+          'mediaAlt',
           'visibility',
           'createdAt'
         ])
@@ -585,6 +614,9 @@ service cloud.firestore {
         && data.headline is string && data.headline.size() >= 2 && data.headline.size() <= 120
         && data.detail is string && data.detail.size() >= 4 && data.detail.size() <= 400
         && data.formula is string && data.formula.size() <= 120
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 1200 && (data.mediaUrl.size() == 0 || data.mediaUrl.matches('^https?://.*'))))
+        && (!('mediaType' in data) || (data.mediaType in ['image', 'video']))
+        && (!('mediaAlt' in data) || (data.mediaAlt is string && data.mediaAlt.size() <= 160))
         && data.visibility == 'public'
         && data.createdAt is timestamp;
     }
@@ -958,6 +990,9 @@ service cloud.firestore {
               'mediaUrl',
               'mediaType',
               'mediaAlt',
+              'mediaAspect',
+              'mediaFilter',
+              'mediaItems',
               'slides',
               'quizQuestion',
               'quizOptions',
@@ -1001,6 +1036,9 @@ service cloud.firestore {
               'mediaUrl',
               'mediaType',
               'mediaAlt',
+              'mediaAspect',
+              'mediaFilter',
+              'mediaItems',
               'slides',
               'quizQuestion',
               'quizOptions',

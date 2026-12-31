@@ -10,17 +10,24 @@ import {
   MoreHorizontal,
   Send,
   Trash2,
+  Volume2,
+  VolumeX,
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
 import type {
   LessonCommentItem,
   LessonItem,
+  LessonMediaItem,
   QuizProgressRecord,
   VisualTheme,
 } from '../types/teachgram';
 import { BLUEPRINT_LIMITS } from '../types/teachgram';
-import { getVideoEmbedUrl } from '../services/teachgramMedia';
+import {
+  getAspectClassName,
+  getFilterClassName,
+  getVideoEmbedUrl,
+} from '../services/teachgramMedia';
 import { BinarySearchDiagram } from './BinarySearchDiagram';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -86,22 +93,40 @@ export function LessonCard({
   onShareLesson,
   onOpenAuthorProfile,
 }: LessonCardProps) {
-  const resolvedImageUrl =
-    lesson.imageUrl ||
-    (lesson.mediaType === 'image' ? lesson.mediaUrl : undefined);
-  const resolvedVideoUrl =
-    lesson.mediaType === 'video' ? lesson.mediaUrl : undefined;
-  const videoEmbedUrl = resolvedVideoUrl
-    ? getVideoEmbedUrl(resolvedVideoUrl)
-    : null;
-  const hasCoverVisual = Boolean(
-    resolvedImageUrl || resolvedVideoUrl || lesson.interactiveVisual
-  );
-  const totalSlides = (hasCoverVisual ? 1 : 0) + lesson.slides.length + 1;
+  const carouselMedia: LessonMediaItem[] =
+    lesson.mediaItems && lesson.mediaItems.length > 0
+      ? lesson.mediaItems
+      : lesson.mediaUrl && lesson.mediaType
+      ? [
+          {
+            url: lesson.mediaUrl,
+            type: lesson.mediaType,
+            alt: lesson.imageAlt,
+            filter: lesson.mediaFilter,
+          },
+        ]
+      : lesson.imageUrl
+      ? [
+          {
+            url: lesson.imageUrl,
+            type: 'image',
+            alt: lesson.imageAlt,
+            filter: lesson.mediaFilter,
+          },
+        ]
+      : [];
+
+  const mediaSlideCount = lesson.interactiveVisual
+    ? 1
+    : carouselMedia.length;
+  const totalSlides = mediaSlideCount + lesson.slides.length + 1;
   const quizSlideIndex = totalSlides - 1;
 
   const [slideIndex, setSlideIndex] = useState(0);
-  const [imageError, setImageError] = useState(false);
+  const [imageErrorMap, setImageErrorMap] = useState<Record<number, boolean>>(
+    {}
+  );
+  const [videoMuted, setVideoMuted] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -114,6 +139,21 @@ export function LessonCard({
   const [doubleTapHeart, setDoubleTapHeart] = useState(false);
 
   const isOwnLesson = Boolean(currentUserId && lesson.authorId === currentUserId);
+  const activeMediaItem =
+    !lesson.interactiveVisual && slideIndex < carouselMedia.length
+      ? carouselMedia[slideIndex]
+      : null;
+  const activeMediaIsVideo = activeMediaItem?.type === 'video';
+  const activeVideoEmbedUrl =
+    activeMediaIsVideo && activeMediaItem
+      ? getVideoEmbedUrl(activeMediaItem.url)
+      : null;
+  const activeFilterClass = getFilterClassName(
+    activeMediaItem?.filter || lesson.mediaFilter
+  );
+  const stageAspectClass = lesson.mediaAspect
+    ? getAspectClassName(lesson.mediaAspect)
+    : 'aspect-[4/3]';
 
   const handleToggleDrawer = () => {
     const next = !drawerOpen;
@@ -169,7 +209,7 @@ export function LessonCard({
     window.setTimeout(() => setDoubleTapHeart(false), 700);
   };
 
-  const breakdownSlideIdx = hasCoverVisual ? slideIndex - 1 : slideIndex;
+  const breakdownSlideIdx = slideIndex - mediaSlideCount;
   const activeBreakdownSlide =
     breakdownSlideIdx >= 0 && breakdownSlideIdx < lesson.slides.length
       ? lesson.slides[breakdownSlideIdx]
@@ -295,54 +335,80 @@ export function LessonCard({
       {/* Media Stage (Edge-to-Edge Instagram Frame) */}
       <div
         onDoubleClick={() => {
-          if (hasCoverVisual && slideIndex === 0 && resolvedVideoUrl) return;
+          if (activeMediaIsVideo) return;
           handleDoubleTapMedia();
         }}
-        className="relative bg-neutral-950 aspect-[4/3] w-full rounded-[4px] border border-neutral-200 overflow-hidden select-none"
+        className={`relative bg-neutral-950 ${stageAspectClass} w-full rounded-[4px] border border-neutral-200 overflow-hidden select-none`}
       >
         {doubleTapHeart && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
             <Heart className="w-20 h-20 fill-white text-white drop-shadow-lg animate-ping opacity-85" />
           </div>
         )}
-        {hasCoverVisual && slideIndex === 0 ? (
-          lesson.interactiveVisual === 'binary-search' ? (
-            <BinarySearchDiagram />
-          ) : resolvedVideoUrl ? (
+        {lesson.interactiveVisual === 'binary-search' && slideIndex === 0 ? (
+          <BinarySearchDiagram />
+        ) : activeMediaItem ? (
+          activeMediaIsVideo ? (
             <div className="relative w-full h-full bg-black">
-              {videoEmbedUrl ? (
+              {activeVideoEmbedUrl ? (
                 <iframe
-                  src={videoEmbedUrl}
-                  title={lesson.imageAlt || lesson.title}
+                  src={activeVideoEmbedUrl}
+                  title={activeMediaItem.alt || lesson.title}
                   loading="lazy"
                   referrerPolicy="strict-origin-when-cross-origin"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
-                  className="w-full h-full"
+                  className={`w-full h-full ${activeFilterClass}`}
                 />
               ) : (
-                <video
-                  src={resolvedVideoUrl}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  className="w-full h-full object-contain bg-black"
-                />
+                <>
+                  <video
+                    key={activeMediaItem.url}
+                    src={activeMediaItem.url}
+                    controls
+                    playsInline
+                    muted={videoMuted}
+                    loop
+                    preload="metadata"
+                    className={`w-full h-full object-cover bg-black ${activeFilterClass}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setVideoMuted((m) => !m);
+                    }}
+                    aria-label={videoMuted ? 'Unmute video' : 'Mute video'}
+                    className="absolute bottom-3 right-3 z-10 w-8 h-8 rounded-full bg-black/65 text-white hover:bg-black/85 flex items-center justify-center cursor-pointer"
+                  >
+                    {videoMuted ? (
+                      <VolumeX className="w-4 h-4" />
+                    ) : (
+                      <Volume2 className="w-4 h-4" />
+                    )}
+                  </button>
+                </>
               )}
             </div>
-          ) : resolvedImageUrl && !imageError ? (
+          ) : !imageErrorMap[slideIndex] ? (
             <div className="relative w-full h-full">
               <img
-                src={resolvedImageUrl}
-                alt={lesson.imageAlt || lesson.title}
+                src={activeMediaItem.url}
+                alt={activeMediaItem.alt || lesson.imageAlt || lesson.title}
                 referrerPolicy="no-referrer"
-                onError={() => setImageError(true)}
-                className="w-full h-full object-cover"
+                onError={() =>
+                  setImageErrorMap((prev) => ({ ...prev, [slideIndex]: true }))
+                }
+                className={`w-full h-full object-cover ${activeFilterClass}`}
               />
-              <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none" />
-              <div className="absolute bottom-3 left-3.5 right-14 text-white text-xs font-medium">
-                {lesson.title}
-              </div>
+              {slideIndex === 0 && (
+                <>
+                  <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none" />
+                  <div className="absolute bottom-3 left-3.5 right-14 text-white text-xs font-medium">
+                    {lesson.title}
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             <div

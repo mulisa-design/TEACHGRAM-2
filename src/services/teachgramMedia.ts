@@ -6,9 +6,84 @@ import {
   type UploadTask,
 } from 'firebase/storage';
 import { app } from '../firebase';
-import { BLUEPRINT_LIMITS } from '../types/teachgram';
+import {
+  BLUEPRINT_LIMITS,
+  type MediaAspect,
+  type MediaFilter,
+} from '../types/teachgram';
 
 export type LessonMediaType = 'image' | 'video';
+
+export const MEDIA_FILTERS: {
+  id: MediaFilter;
+  label: string;
+  className: string;
+}[] = [
+  { id: 'normal', label: 'Normal', className: '' },
+  {
+    id: 'clarendon',
+    label: 'Clarendon',
+    className: 'contrast-125 saturate-125',
+  },
+  {
+    id: 'gingham',
+    label: 'Gingham',
+    className: 'brightness-105 contrast-90 sepia-[0.18]',
+  },
+  {
+    id: 'moon',
+    label: 'Moon',
+    className: 'grayscale contrast-115 brightness-105',
+  },
+  {
+    id: 'lark',
+    label: 'Lark',
+    className: 'brightness-110 contrast-95 saturate-115',
+  },
+  {
+    id: 'warm',
+    label: 'Warm',
+    className: 'sepia-[0.28] saturate-130 contrast-105',
+  },
+];
+
+export const MEDIA_ASPECTS: {
+  id: MediaAspect;
+  label: string;
+  ratioLabel: string;
+  className: string;
+}[] = [
+  {
+    id: 'square',
+    label: 'Square',
+    ratioLabel: '1:1',
+    className: 'aspect-square',
+  },
+  {
+    id: 'portrait',
+    label: 'Portrait',
+    ratioLabel: '4:5',
+    className: 'aspect-[4/5]',
+  },
+  {
+    id: 'landscape',
+    label: 'Landscape',
+    ratioLabel: '4:3',
+    className: 'aspect-[4/3]',
+  },
+];
+
+export function getFilterClassName(filter?: MediaFilter): string {
+  if (!filter) return '';
+  return MEDIA_FILTERS.find((f) => f.id === filter)?.className || '';
+}
+
+export function getAspectClassName(aspect?: MediaAspect): string {
+  if (!aspect) return 'aspect-[4/3]';
+  return (
+    MEDIA_ASPECTS.find((a) => a.id === aspect)?.className || 'aspect-[4/3]'
+  );
+}
 
 export const ALLOWED_IMAGE_TYPES = [
   'image/jpeg',
@@ -208,7 +283,8 @@ export interface UploadLessonMediaResult {
   mediaType: LessonMediaType;
 }
 
-export function uploadLessonMedia(
+export function uploadMediaFile(
+  folder: 'lessons' | 'stories',
   userId: string,
   file: File,
   onProgress?: (percent: number) => void,
@@ -222,7 +298,7 @@ export function uploadLessonMedia(
   const mediaType = validation.mediaType;
   const storage = getStorage(app);
   const safeName = sanitizeFileName(file.name);
-  const storagePath = `lessons/${userId}/${Date.now()}_${safeName}`;
+  const storagePath = `${folder}/${userId}/${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${safeName}`;
   const storageRef = ref(storage, storagePath);
 
   return new Promise((resolve, reject) => {
@@ -252,4 +328,13 @@ export function uploadLessonMedia(
       }
     );
   });
+}
+
+export function uploadLessonMedia(
+  userId: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+  onTaskCreated?: (task: UploadTask) => void
+): Promise<UploadLessonMediaResult> {
+  return uploadMediaFile('lessons', userId, file, onProgress, onTaskCreated);
 }

@@ -54,10 +54,27 @@ export function StoriesStrip({
                     : 'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600'
                 }`}
               >
-                <div className="w-full h-full rounded-full bg-white p-[2.5px] flex items-center justify-center">
-                  <div className="w-full h-full rounded-full bg-neutral-900 text-white font-display text-sm font-semibold flex items-center justify-center">
-                    {story.avatarInitials}
-                  </div>
+                <div className="relative w-full h-full rounded-full bg-white p-[2.5px] flex items-center justify-center">
+                  {story.mediaType === 'image' && story.mediaUrl ? (
+                    <img
+                      src={story.mediaUrl}
+                      alt={story.mediaAlt || story.educatorName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full rounded-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full rounded-full bg-neutral-900 text-white font-display text-sm font-semibold flex items-center justify-center">
+                      {story.avatarInitials}
+                    </div>
+                  )}
+                  {story.mediaType === 'video' && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -bottom-0.5 -right-0.5 px-1 py-0.5 rounded bg-neutral-900 text-white text-[8px] font-semibold leading-none border border-white"
+                    >
+                      VID
+                    </span>
+                  )}
                 </div>
               </div>
               <span className="text-xs text-neutral-800 truncate w-full text-center">

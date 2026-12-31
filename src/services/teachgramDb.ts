@@ -57,8 +57,11 @@ import {
   type FriendRequestItem,
   type LessonCommentItem,
   type LessonItem,
+  type LessonMediaItem,
   type LessonSlide,
   type LocaleCode,
+  type MediaAspect,
+  type MediaFilter,
   type QuizProgressRecord,
   type TeachGramDbRecord,
   type TeachGramMetrics,
@@ -828,6 +831,48 @@ export async function updateEducatorProfile(
   }
 }
 
+const ALLOWED_ASPECTS = new Set<string>(['square', 'portrait', 'landscape']);
+const ALLOWED_FILTERS = new Set<string>([
+  'normal',
+  'clarendon',
+  'gingham',
+  'moon',
+  'lark',
+  'warm',
+]);
+
+function isAllowedAspect(value: unknown): value is MediaAspect {
+  return typeof value === 'string' && ALLOWED_ASPECTS.has(value);
+}
+
+function isAllowedFilter(value: unknown): value is MediaFilter {
+  return typeof value === 'string' && ALLOWED_FILTERS.has(value);
+}
+
+function parseMediaItems(raw: unknown): LessonMediaItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const parsed: LessonMediaItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const url = typeof rec.url === 'string' ? rec.url.trim() : '';
+    const type =
+      rec.type === 'image' || rec.type === 'video' ? rec.type : null;
+    if (!url || !type || !/^https?:\/\/.+/.test(url)) continue;
+    parsed.push({
+      url: url.slice(0, BLUEPRINT_LIMITS.mediaUrlMax),
+      type,
+      alt:
+        typeof rec.alt === 'string' && rec.alt.trim()
+          ? clampText(rec.alt, BLUEPRINT_LIMITS.mediaAltMax)
+          : undefined,
+      filter: isAllowedFilter(rec.filter) ? rec.filter : undefined,
+    });
+    if (parsed.length >= BLUEPRINT_LIMITS.maxCarouselMedia) break;
+  }
+  return parsed.length > 0 ? parsed : undefined;
+}
+
 export async function fetchPublishedLessons(): Promise<LessonItem[]> {
   const path = 'lessons';
   try {
@@ -867,6 +912,9 @@ export async function fetchPublishedLessons(): Promise<LessonItem[]> {
             : undefined,
         imageAlt:
           typeof d.mediaAlt === 'string' && d.mediaAlt ? d.mediaAlt : undefined,
+        mediaAspect: isAllowedAspect(d.mediaAspect) ? d.mediaAspect : undefined,
+        mediaFilter: isAllowedFilter(d.mediaFilter) ? d.mediaFilter : undefined,
+        mediaItems: parseMediaItems(d.mediaItems),
         slides: Array.isArray(d.slides) ? (d.slides as LessonSlide[]) : [],
         quizQuestion: String(d.quizQuestion || ''),
         quizOptions: Array.isArray(d.quizOptions) ? d.quizOptions.map(String) : [],
@@ -920,6 +968,9 @@ export interface NewLessonDraft {
   mediaUrl?: string;
   mediaType?: 'image' | 'video';
   mediaAlt?: string;
+  mediaAspect?: MediaAspect;
+  mediaFilter?: MediaFilter;
+  mediaItems?: LessonMediaItem[];
   slides: LessonSlide[];
   quizQuestion: string;
   quizOptions: string[];
@@ -1012,12 +1063,47 @@ export async function publishLesson(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    if (cleanMediaUrl && cleanMediaType) {
-      lessonDoc.mediaUrl = cleanMediaUrl;
-      lessonDoc.mediaType = cleanMediaType;
-      if (cleanMediaAlt) {
-        lessonDoc.mediaAlt = cleanMediaAlt;
+    const cleanMediaItems: LessonMediaItem[] = (draft.mediaItems || [])
+      .filter(
+        (m) =>
+          m &&
+          typeof m.url === 'string' &&
+          /^https?:\/\/.+/.test(m.url.trim()) &&
+          (m.type === 'image' || m.type === 'video')
+      )
+      .slice(0, BLUEPRINT_LIMITS.maxCarouselMedia)
+      .map((m) => {
+        const entry: LessonMediaItem = {
+          url: m.url.trim().slice(0, BLUEPRINT_LIMITS.mediaUrlMax),
+          type: m.type,
+        };
+        const alt = m.alt ? clampText(m.alt, BLUEPRINT_LIMITS.mediaAltMax) : '';
+        if (alt) entry.alt = alt;
+        if (isAllowedFilter(m.filter)) entry.filter = m.filter;
+        return entry;
+      });
+    const firstMediaUrl = cleanMediaItems[0]?.url || cleanMediaUrl;
+    const firstMediaType = cleanMediaItems[0]?.type || cleanMediaType;
+    const firstMediaAlt =
+      cleanMediaItems[0]?.alt ||
+      cleanMediaAlt ||
+      (firstMediaUrl ? title : '');
+
+    if (firstMediaUrl && firstMediaType) {
+      lessonDoc.mediaUrl = firstMediaUrl;
+      lessonDoc.mediaType = firstMediaType;
+      if (firstMediaAlt) {
+        lessonDoc.mediaAlt = clampText(firstMediaAlt, BLUEPRINT_LIMITS.mediaAltMax);
       }
+    }
+    if (isAllowedAspect(draft.mediaAspect)) {
+      lessonDoc.mediaAspect = draft.mediaAspect;
+    }
+    if (isAllowedFilter(draft.mediaFilter)) {
+      lessonDoc.mediaFilter = draft.mediaFilter;
+    }
+    if (cleanMediaItems.length > 0) {
+      lessonDoc.mediaItems = cleanMediaItems;
     }
     batch.set(lessonRef, lessonDoc);
 
@@ -1029,8 +1115,11 @@ export async function publishLesson(
       slidesCount: cleanSlides.length,
       quizQuestion,
     };
-    if (cleanMediaType) {
-      dbDetails.mediaType = cleanMediaType;
+    if (firstMediaType) {
+      dbDetails.mediaType = firstMediaType;
+    }
+    if (cleanMediaItems.length > 1) {
+      dbDetails.mediaCount = cleanMediaItems.length;
     }
     batch.set(dbRef, {
       recordId: lessonId,
@@ -1082,10 +1171,21 @@ export async function publishLesson(
       durationMinutes,
       visibility: 'published',
       visualTheme: draft.visualTheme,
-      mediaUrl: cleanMediaUrl || undefined,
-      mediaType: cleanMediaType,
-      imageUrl: cleanMediaType === 'image' ? cleanMediaUrl : undefined,
-      imageAlt: cleanMediaAlt || undefined,
+      mediaUrl:
+        (draft.mediaItems?.[0]?.url || cleanMediaUrl) || undefined,
+      mediaType: draft.mediaItems?.[0]?.type || cleanMediaType,
+      mediaAspect: isAllowedAspect(draft.mediaAspect)
+        ? draft.mediaAspect
+        : undefined,
+      mediaFilter: isAllowedFilter(draft.mediaFilter)
+        ? draft.mediaFilter
+        : undefined,
+      mediaItems: parseMediaItems(draft.mediaItems),
+      imageUrl:
+        (draft.mediaItems?.[0]?.type || cleanMediaType) === 'image'
+          ? draft.mediaItems?.[0]?.url || cleanMediaUrl || undefined
+          : undefined,
+      imageAlt: draft.mediaItems?.[0]?.alt || cleanMediaAlt || undefined,
       slides: cleanSlides,
       quizQuestion,
       quizOptions: cleanOptions,
@@ -1541,6 +1641,9 @@ export async function fetchAllLessonsForAdmin(): Promise<LessonItem[]> {
               : undefined,
           imageAlt:
             typeof d.mediaAlt === 'string' && d.mediaAlt ? d.mediaAlt : undefined,
+          mediaAspect: isAllowedAspect(d.mediaAspect) ? d.mediaAspect : undefined,
+          mediaFilter: isAllowedFilter(d.mediaFilter) ? d.mediaFilter : undefined,
+          mediaItems: parseMediaItems(d.mediaItems),
           slides: Array.isArray(d.slides) ? (d.slides as LessonSlide[]) : [],
           quizQuestion: String(d.quizQuestion || ''),
           quizOptions: Array.isArray(d.quizOptions) ? d.quizOptions.map(String) : [],
@@ -2153,6 +2256,18 @@ export async function fetchCommunityStories(): Promise<ConceptDropStory[]> {
           discipline: String(data.discipline || 'Physics') as Discipline,
           theme: (data.theme || 'slate') as VisualTheme,
           isCommunity: true,
+          mediaUrl:
+            typeof data.mediaUrl === 'string' && data.mediaUrl
+              ? data.mediaUrl
+              : undefined,
+          mediaType:
+            data.mediaType === 'image' || data.mediaType === 'video'
+              ? data.mediaType
+              : undefined,
+          mediaAlt:
+            typeof data.mediaAlt === 'string' && data.mediaAlt
+              ? data.mediaAlt
+              : undefined,
           cards: [
             {
               kicker: String(data.kicker || 'Concept Drop'),
@@ -2202,8 +2317,21 @@ export async function publishConceptStory(
     BLUEPRINT_LIMITS.slideFormulaMax
   );
 
+  const cleanStoryMediaUrl =
+    draft.mediaUrl && /^https?:\/\/.+/.test(draft.mediaUrl.trim())
+      ? draft.mediaUrl.trim().slice(0, BLUEPRINT_LIMITS.mediaUrlMax)
+      : '';
+  const cleanStoryMediaType =
+    cleanStoryMediaUrl &&
+    (draft.mediaType === 'image' || draft.mediaType === 'video')
+      ? draft.mediaType
+      : undefined;
+  const cleanStoryMediaAlt = cleanStoryMediaUrl
+    ? clampText(draft.mediaAlt || cleanHeadline, BLUEPRINT_LIMITS.mediaAltMax)
+    : '';
+
   try {
-    await setDoc(doc(db, 'stories', storyId), {
+    const storyDoc: Record<string, unknown> = {
       storyId,
       authorId: user.uid,
       authorName: cleanAuthorName,
@@ -2217,7 +2345,15 @@ export async function publishConceptStory(
       formula: cleanFormula,
       visibility: 'public',
       createdAt: serverTimestamp(),
-    });
+    };
+    if (cleanStoryMediaUrl && cleanStoryMediaType) {
+      storyDoc.mediaUrl = cleanStoryMediaUrl;
+      storyDoc.mediaType = cleanStoryMediaType;
+      if (cleanStoryMediaAlt) {
+        storyDoc.mediaAlt = cleanStoryMediaAlt;
+      }
+    }
+    await setDoc(doc(db, 'stories', storyId), storyDoc);
 
     return {
       id: storyId,
@@ -2227,6 +2363,9 @@ export async function publishConceptStory(
       discipline: draft.discipline,
       theme: draft.theme,
       isCommunity: true,
+      mediaUrl: cleanStoryMediaUrl || undefined,
+      mediaType: cleanStoryMediaType,
+      mediaAlt: cleanStoryMediaAlt || undefined,
       cards: [
         {
           kicker: cleanKicker,

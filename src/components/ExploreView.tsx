@@ -1,5 +1,5 @@
-import { Heart, MessageCircle, Play, Search } from 'lucide-react';
-import { getVideoEmbedUrl } from '../services/teachgramMedia';
+import { Heart, Layers, MessageCircle, Play, Search } from 'lucide-react';
+import { getFilterClassName, getVideoEmbedUrl } from '../services/teachgramMedia';
 import { DISCIPLINES, type Discipline, type LessonItem } from '../types/teachgram';
 
 interface ExploreViewProps {
@@ -78,16 +78,25 @@ export function ExploreView({
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
-          {lessons.map((lesson) => (
+          {lessons.map((lesson) => {
+            const firstItem = lesson.mediaItems?.[0];
+            const tileMediaType = firstItem?.type || lesson.mediaType;
+            const tileMediaUrl = firstItem?.url || lesson.mediaUrl;
+            const tileFilterClass = getFilterClassName(
+              firstItem?.filter || lesson.mediaFilter
+            );
+            const isCarousel = (lesson.mediaItems?.length || 0) > 1;
+
+            return (
             <button
               key={lesson.id}
               type="button"
               onClick={() => onSelectLesson(lesson)}
               className="group relative aspect-square bg-neutral-900 overflow-hidden text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600"
             >
-              {lesson.mediaType === 'video' && lesson.mediaUrl ? (
+              {tileMediaType === 'video' && tileMediaUrl ? (
                 <>
-                  {getVideoEmbedUrl(lesson.mediaUrl) ? (
+                  {getVideoEmbedUrl(tileMediaUrl) ? (
                     <div className="w-full h-full p-3 sm:p-5 flex flex-col justify-between bg-neutral-900 text-slate-50">
                       <span className="font-mono text-[10px] sm:text-xs text-sky-300 truncate">
                         {lesson.discipline} · Video
@@ -101,11 +110,11 @@ export function ExploreView({
                     </div>
                   ) : (
                     <video
-                      src={lesson.mediaUrl}
+                      src={tileMediaUrl}
                       muted
                       playsInline
                       preload="metadata"
-                      className="w-full h-full object-cover"
+                      className={`w-full h-full object-cover ${tileFilterClass}`}
                     />
                   )}
                   <span
@@ -115,13 +124,23 @@ export function ExploreView({
                     <Play className="w-3 h-3 fill-white ml-0.5" />
                   </span>
                 </>
-              ) : lesson.imageUrl || (lesson.mediaType === 'image' && lesson.mediaUrl) ? (
-                <img
-                  src={lesson.imageUrl || lesson.mediaUrl}
-                  alt={lesson.imageAlt || lesson.title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
+              ) : lesson.imageUrl || (tileMediaType === 'image' && tileMediaUrl) ? (
+                <>
+                  <img
+                    src={lesson.imageUrl || tileMediaUrl}
+                    alt={firstItem?.alt || lesson.imageAlt || lesson.title}
+                    referrerPolicy="no-referrer"
+                    className={`w-full h-full object-cover ${tileFilterClass}`}
+                  />
+                  {isCarousel && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-black/65 text-white flex items-center justify-center"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                </>
               ) : (
                 <div className="w-full h-full p-3 sm:p-5 flex flex-col justify-between bg-slate-900 text-slate-50">
                   <span className="font-mono text-[10px] sm:text-xs text-sky-300 truncate">
@@ -148,7 +167,8 @@ export function ExploreView({
                 </span>
               </div>
             </button>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

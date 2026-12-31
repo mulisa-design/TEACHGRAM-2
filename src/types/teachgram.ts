@@ -109,9 +109,27 @@ export const BLUEPRINT_LIMITS = {
   adminNoteMax: 240,
   mediaUrlMax: 1200,
   mediaAltMax: 160,
+  maxCarouselMedia: 6,
   imageUploadMaxBytes: 10 * 1024 * 1024,
   videoUploadMaxBytes: 50 * 1024 * 1024,
 } as const;
+
+export type MediaAspect = 'square' | 'portrait' | 'landscape';
+
+export type MediaFilter =
+  | 'normal'
+  | 'clarendon'
+  | 'gingham'
+  | 'moon'
+  | 'lark'
+  | 'warm';
+
+export interface LessonMediaItem {
+  url: string;
+  type: 'image' | 'video';
+  alt?: string;
+  filter?: MediaFilter;
+}
 
 export const VERIFICATION_PAYMENT = {
   amountFrw: 2500,
@@ -184,6 +202,9 @@ export interface LessonItem {
   imageAlt?: string;
   mediaUrl?: string;
   mediaType?: 'image' | 'video';
+  mediaAspect?: MediaAspect;
+  mediaFilter?: MediaFilter;
+  mediaItems?: LessonMediaItem[];
   interactiveVisual?: 'binary-search';
   slides: LessonSlide[];
   quizQuestion: string;
@@ -215,6 +236,9 @@ export interface ConceptDropStory {
   discipline: Discipline;
   theme: VisualTheme;
   isCommunity?: boolean;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  mediaAlt?: string;
   cards: {
     kicker: string;
     headline: string;
@@ -316,6 +340,9 @@ export interface ConceptStoryDraft {
   headline: string;
   detail: string;
   formula: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  mediaAlt?: string;
 }
 
 export type VerificationPaymentMethod = 'momo_phone' | 'momo_code';

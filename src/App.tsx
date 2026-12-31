@@ -2147,6 +2147,7 @@ export default function App() {
       <CreateStoryModal
         isOpen={createStoryOpen}
         isSignedIn={Boolean(user)}
+        currentUserId={user?.uid || null}
         defaultDiscipline={userProfile?.discipline || 'Physics'}
         onClose={() => setCreateStoryOpen(false)}
         onRequestSignIn={() => openAuthModal('signin')}
